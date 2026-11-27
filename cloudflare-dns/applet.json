@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm"
+  },
+  "id": "@rightplace/cloudflare-dns",
+  "version": "0.0.3",
+  "published": false,
+  "name": "Cloudflare DNS",
+  "author": "RightPlace Team",
+  "icon": "Globe",
+  "color": "#f6821f",
+  "category": "Infrastructure",
+  "description": "Zones, DNS records, zone settings, cache purge, development mode.",
+  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for zones + DNS. List/sync zones, CRUD DNS records, read/update zone settings, purge cache, toggle development mode. All calls use the parent Cloudflare resource's token.",
+  "maturity": "beta",
+  "parentApplet": "@rightplace/cloudflare-core",
+  "subPath": "dns",
+  "subLabel": "DNS",
+  "subIcon": "Globe",
+  "subOrder": 10,
+  "pairedOnly": true,
+  "resourceTypes": [],
+  "scopes": [
+    "contentCache:read",
+    "contentCache:write",
+    "events:emit",
+    "network:http",
+    "resources:read",
+    "resources:write",
+    "cloudflare:read",
+    "cloudflare:write",
+    "system:sidecar"
+  ],
+  "categories": [
+    {
+      "id": "content",
+      "label": "Content"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/cloudflare-dns.health",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for the cloudflare-dns sidecar registration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.syncZones",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Fetch all zones from Cloudflare into the local cache.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.listZones",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List cached zones (syncs first when the cache is empty).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.getZone",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Fetch one zone live by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.getZoneSettings",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Read all settings for a zone.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.updateZoneSetting",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update one zone setting by id (e.g. always_use_https, development_mode).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "settingId": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "settingId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.purgeCache",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Purge a zone's cache — everything, or specific URLs via files[].",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.syncDnsRecords",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Fetch a zone's DNS records into the local cache.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.listDnsRecords",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List a zone's DNS records (cached; syncs first when empty).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.createDnsRecord",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a DNS record: { zoneId, type, name, content, ttl?, proxied?, priority?, comment? }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "number"
+          },
+          "proxied": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "type",
+          "name",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.updateDnsRecord",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update a DNS record by id (full overwrite of type/name/content/ttl/proxied).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "number"
+          },
+          "proxied": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "type",
+          "name",
+          "content",
+          "recordId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.deleteDnsRecord",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a DNS record by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "recordId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/cloudflare-dns.syncZones",
+    "@rightplace/cloudflare-dns.listZones",
+    "@rightplace/cloudflare-dns.getZone",
+    "@rightplace/cloudflare-dns.getZoneSettings",
+    "@rightplace/cloudflare-dns.updateZoneSetting",
+    "@rightplace/cloudflare-dns.purgeCache",
+    "@rightplace/cloudflare-dns.syncDnsRecords",
+    "@rightplace/cloudflare-dns.listDnsRecords",
+    "@rightplace/cloudflare-dns.createDnsRecord",
+    "@rightplace/cloudflare-dns.updateDnsRecord",
+    "@rightplace/cloudflare-dns.deleteDnsRecord"
+  ],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "outboundUrl": [
+    "api.cloudflare.com"
+  ],
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "widgetPanels": [],
+  "skills": []
+}

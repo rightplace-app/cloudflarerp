@@ -1,0 +1,738 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm",
+    "commands": [
+      "cmd_get_resource"
+    ]
+  },
+  "id": "@rightplace/cloudflare-storage",
+  "version": "0.0.3",
+  "published": false,
+  "name": "Cloudflare Storage",
+  "author": "RightPlace Team",
+  "icon": "Database",
+  "color": "#f6821f",
+  "category": "Infrastructure",
+  "description": "R2 buckets, D1 databases with table editor + SQL console, KV namespaces and keys, Hyperdrive configs.",
+  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for storage: R2 bucket CRUD, D1 database CRUD + queryD1 SQL execution, KV namespace/key/value CRUD, Hyperdrive config CRUD. All account-scoped (uses the parent Cloudflare resource's selected account + token).",
+  "maturity": "beta",
+  "parentApplet": "@rightplace/cloudflare-core",
+  "subPath": "storage",
+  "subLabel": "Storage",
+  "subIcon": "Database",
+  "subOrder": 20,
+  "pairedOnly": true,
+  "resourceTypes": [],
+  "scopes": [
+    "contentCache:read",
+    "contentCache:write",
+    "events:emit",
+    "network:http",
+    "resources:read",
+    "resources:write",
+    "cloudflare:read",
+    "cloudflare:write",
+    "system:sidecar"
+  ],
+  "categories": [
+    {
+      "id": "content",
+      "label": "Content"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/cloudflare-storage.health",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for the cloudflare-storage sidecar registration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listBuckets",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List R2 buckets in the selected account.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.createBucket",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create an R2 bucket: { name }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteBucket",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete an R2 bucket by name (must be empty).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listD1Databases",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List D1 databases.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.createD1Database",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a D1 database: { name }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteD1Database",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a D1 database by uuid.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "databaseId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "databaseId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.queryD1",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Execute SQL against a D1 database: { databaseId, sql, params? }. Returns { columns, rows, rowsAffected }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "databaseId": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "databaseId",
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "rowsAffected": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "rowsAffected"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listKvNamespaces",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List KV namespaces.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.createKvNamespace",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a KV namespace: { title }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteKvNamespace",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a KV namespace by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "namespaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "namespaceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listKvKeys",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List keys in a KV namespace (first 1000): { namespaceId, prefix? }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "namespaceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "namespaceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.getKvValue",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Read a KV value (raw string): { namespaceId, key }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "namespaceId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "namespaceId",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.putKvValue",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Write a KV value: { namespaceId, key, value }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "namespaceId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "namespaceId",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteKvKey",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a KV key: { namespaceId, key }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "namespaceId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "namespaceId",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listHyperdriveConfigs",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List Hyperdrive configs.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.createHyperdriveConfig",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a Hyperdrive config: { name, origin, caching? } per the Cloudflare v4 shape.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "caching": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "name",
+          "origin"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.updateHyperdriveConfig",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update a Hyperdrive config by id (full PUT).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "configId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "caching": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "configId",
+          "name",
+          "origin"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteHyperdriveConfig",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a Hyperdrive config by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "configId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "configId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/cloudflare-storage.listBuckets",
+    "@rightplace/cloudflare-storage.createBucket",
+    "@rightplace/cloudflare-storage.deleteBucket",
+    "@rightplace/cloudflare-storage.listD1Databases",
+    "@rightplace/cloudflare-storage.createD1Database",
+    "@rightplace/cloudflare-storage.deleteD1Database",
+    "@rightplace/cloudflare-storage.queryD1",
+    "@rightplace/cloudflare-storage.listKvNamespaces",
+    "@rightplace/cloudflare-storage.createKvNamespace",
+    "@rightplace/cloudflare-storage.deleteKvNamespace",
+    "@rightplace/cloudflare-storage.listKvKeys",
+    "@rightplace/cloudflare-storage.getKvValue",
+    "@rightplace/cloudflare-storage.putKvValue",
+    "@rightplace/cloudflare-storage.deleteKvKey",
+    "@rightplace/cloudflare-storage.listHyperdriveConfigs",
+    "@rightplace/cloudflare-storage.createHyperdriveConfig",
+    "@rightplace/cloudflare-storage.updateHyperdriveConfig",
+    "@rightplace/cloudflare-storage.deleteHyperdriveConfig"
+  ],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "outboundUrl": [
+    "api.cloudflare.com"
+  ],
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "widgetPanels": [],
+  "skills": []
+}

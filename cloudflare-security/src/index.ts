@@ -1,0 +1,17 @@
+// @rightplace/cloudflare-security bundle entry — v2 defineApplet.
+import { createElement } from "react";
+import { defineApplet } from "@rightplace/applet-sdk/v2";
+import SecurityPage from "@shared/cloudflare/pages/SecurityPage.js";
+
+const APPLET_ID = "@rightplace/cloudflare-security";
+const BUNDLE_ID = "rightplace-core-applets";
+
+export const mount = defineApplet({
+  id: APPLET_ID,
+  bundleId: BUNDLE_ID,
+  methods: [], // backend methods: applet.json + Rust Wasm module
+  entities: [],
+  events: [],
+  resourceTypes: [],
+  render: ({ ctx }) => createElement(SecurityPage, { ctx }),
+}).mount;

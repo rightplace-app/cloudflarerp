@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm",
+    "commands": [
+      "cmd_get_resource"
+    ]
+  },
+  "id": "@rightplace/cloudflare-tunnels",
+  "version": "0.0.3",
+  "published": false,
+  "name": "Cloudflare Tunnels",
+  "author": "RightPlace Team",
+  "icon": "Waypoints",
+  "color": "#f6821f",
+  "category": "Infrastructure",
+  "description": "Cloudflare Tunnel: list with live connector status, create/delete, ingress configuration.",
+  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for Cloudflare Tunnel: list tunnels with live connector status, create/delete tunnels, read/update tunnel ingress configuration. Account-scoped via the parent Cloudflare resource.",
+  "maturity": "beta",
+  "parentApplet": "@rightplace/cloudflare-core",
+  "subPath": "tunnels",
+  "subLabel": "Tunnels",
+  "subIcon": "Waypoints",
+  "subOrder": 40,
+  "pairedOnly": true,
+  "resourceTypes": [],
+  "scopes": [
+    "contentCache:read",
+    "contentCache:write",
+    "events:emit",
+    "network:http",
+    "resources:read",
+    "resources:write",
+    "cloudflare:read",
+    "cloudflare:write",
+    "system:sidecar"
+  ],
+  "categories": [
+    {
+      "id": "content",
+      "label": "Content"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/cloudflare-tunnels.health",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for the cloudflare-tunnels sidecar registration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.syncTunnels",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Fetch tunnels into the local cache.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.listTunnels",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List cached tunnels (syncs first when empty).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.getTunnel",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Fetch one tunnel with its live connectors.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "tunnelId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "tunnelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.createTunnel",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a remotely-managed tunnel: { name }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.deleteTunnel",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a tunnel by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "tunnelId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "tunnelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.getTunnelConfig",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Read a tunnel's ingress configuration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "tunnelId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "tunnelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.updateTunnelConfig",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update a tunnel's config: { tunnelId, config }. config.ingress MUST end with a catch-all rule ({ service } with no hostname).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "tunnelId": {
+            "type": "string"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "tunnelId",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/cloudflare-tunnels.syncTunnels",
+    "@rightplace/cloudflare-tunnels.listTunnels",
+    "@rightplace/cloudflare-tunnels.getTunnel",
+    "@rightplace/cloudflare-tunnels.createTunnel",
+    "@rightplace/cloudflare-tunnels.deleteTunnel",
+    "@rightplace/cloudflare-tunnels.getTunnelConfig",
+    "@rightplace/cloudflare-tunnels.updateTunnelConfig"
+  ],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "outboundUrl": [
+    "api.cloudflare.com"
+  ],
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "widgetPanels": [],
+  "skills": []
+}

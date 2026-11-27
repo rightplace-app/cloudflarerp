@@ -1,0 +1,8 @@
+{
+  "name": "@rightplace-internal/cloudflare-storage-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rprp applet dev"
+  }
+}

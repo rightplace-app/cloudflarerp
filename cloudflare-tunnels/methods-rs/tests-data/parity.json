@@ -1,0 +1,2061 @@
+[
+ {
+  "verb": "health",
+  "params": {},
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": {
+   "ok": true,
+   "appletId": "@rightplace/cloudflare-tunnels",
+   "pid": 0
+  },
+  "error": null
+ },
+ {
+  "verb": "syncTunnels",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t1\",\"name\":\"one\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t2\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=2&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_tunnels",
+     "items": [
+      {
+       "id": "t1",
+       "name": "one"
+      },
+      {
+       "id": "t2"
+      }
+     ],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "count": 2
+  },
+  "error": null
+ },
+ {
+  "verb": "syncTunnels",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t1\",\"name\":\"one\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_tunnels",
+     "items": [
+      {
+       "id": "t1",
+       "name": "one"
+      }
+     ],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "count": 1
+  },
+  "error": null
+ },
+ {
+  "verb": "syncTunnels",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t1\",\"name\":\"one\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": null
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   }
+  ],
+  "result": null,
+  "error": "No Cloudflare account selected — open the Cloudflare applet and pick an account (defaultAccountId missing from resource config)."
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\",\"name\":\"n\"}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"c1\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1",
+   "name": "n",
+   "connections": [
+    {
+     "id": "c1"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\",\"connections\":[\"old\"],\"z\":1}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"c1\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1",
+   "connections": [
+    {
+     "id": "c1"
+    }
+   ],
+   "z": 1
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\"}}"
+    },
+    {
+     "status": 404,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"message\":\"no connections\"}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1",
+   "connections": []
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\"}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1",
+   "connections": []
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\"}}"
+    },
+    {
+     "$throw": "boom"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1",
+   "connections": []
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":null}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/connections",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "connections": []
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 404,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"message\":\"Tunnel not found\"}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Tunnel not found"
+ },
+ {
+  "verb": "createTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "name": "tun"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t9\"}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t9\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "POST",
+     "path": "accounts/acct1/cfd_tunnel",
+     "body": "{\"name\":\"tun\",\"config_src\":\"cloudflare\"}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_tunnels",
+     "items": [
+      {
+       "id": "t9"
+      }
+     ],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Created tunnel tun",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t9"
+  },
+  "error": null
+ },
+ {
+  "verb": "createTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "name": "tun"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t9\"}}"
+    },
+    {
+     "status": 500,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "POST",
+     "path": "accounts/acct1/cfd_tunnel",
+     "body": "{\"name\":\"tun\",\"config_src\":\"cloudflare\"}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Created tunnel tun",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t9"
+  },
+  "error": null
+ },
+ {
+  "verb": "deleteTunnel",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"t1\"}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "DELETE",
+     "path": "accounts/acct1/cfd_tunnel/t1",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_tunnels",
+     "items": [],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Deleted tunnel",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "t1"
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"config\":{\"ingress\":[]}}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "config": {
+    "ingress": []
+   }
+  },
+  "error": null
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     {
+      "hostname": "a.x",
+      "service": "http://l:80"
+     },
+     {
+      "service": "http_status:404"
+     }
+    ],
+    "warp": 1
+   }
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"ok\":1}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "PUT",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "body": "{\"config\":{\"ingress\":[{\"hostname\":\"a.x\",\"service\":\"http://l:80\"},{\"service\":\"http_status:404\"}],\"warp\":1}}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Updated tunnel configuration",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "ok": 1
+  },
+  "error": null
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     {
+      "hostname": "a.x",
+      "service": "http://l:80"
+     }
+    ]
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": []
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     {
+      "service": 5
+     }
+    ]
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     {
+      "hostname": null,
+      "service": "x"
+     }
+    ]
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     "str"
+    ]
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": [
+     null
+    ]
+   }
+  },
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": null,
+  "error": "updateTunnelConfig: ingress must end with a catch-all rule ({ service } with no hostname)"
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {
+    "ingress": "notarray"
+   }
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "PUT",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "body": "{\"config\":{\"ingress\":\"notarray\"}}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Updated tunnel configuration",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {},
+  "error": null
+ },
+ {
+  "verb": "updateTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1",
+   "config": {}
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "PUT",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "body": "{\"config\":{}}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Updated tunnel configuration",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {},
+  "error": null
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 403,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Invalid access token\"}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Invalid access token"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 500,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (500)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 500,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":1}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (500)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 502,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "<html>Bad gateway</html>"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API GET accounts/acct1/cfd_tunnel/t1/configurations returned non-JSON (502): <html>Bad gateway</html>"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "not json xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API GET accounts/acct1/cfd_tunnel/t1/configurations returned non-JSON (200): not json xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "[1,2]"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "null"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "5"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":7,\"message\":\"nope\"}],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "nope"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":1,\"result\":{\"id\":\"x\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (200)"
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"after-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "after-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare rate limit hit (1200 requests / 5 min). Wait a moment and retry."
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "abc"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"nan-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "nan-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"default-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": {
+   "id": "default-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getTunnelConfig",
+  "params": {
+   "resourceId": "res-1",
+   "tunnelId": "t1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "$throw": "host refused"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel/t1/configurations",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": null,
+  "error": "host refused"
+ },
+ {
+  "verb": "listTunnels",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t1\",\"name\":\"one\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"t2\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/cfd_tunnel?is_deleted=false&page=2&per_page=50",
+     "appletId": "@rightplace/cloudflare-tunnels",
+     "manifestId": "@rightplace/cloudflare-tunnels"
+    }
+   }
+  ],
+  "result": [
+   {
+    "id": "t1",
+    "name": "one"
+   },
+   {
+    "id": "t2"
+   }
+  ],
+  "error": null
+ }
+]

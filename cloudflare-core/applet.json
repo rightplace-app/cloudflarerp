@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "id": "@rightplace/cloudflare-core",
+  "version": "0.0.7",
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.20",
+    "publisher": {
+      "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1,
+      "cloudServers": 1
+    },
+    "members": [
+      "@rightplace/cloudflare-dns",
+      "@rightplace/cloudflare-security",
+      "@rightplace/cloudflare-storage",
+      "@rightplace/cloudflare-tunnels",
+      "@rightplace/cloudflare-workers"
+    ]
+  },
+  "published": false,
+  "name": "Cloudflare",
+  "author": "RightPlace Team",
+  "icon": "Cloud",
+  "color": "#f6821f",
+  "category": "Infrastructure",
+  "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
+  "agent_instruction": "Manage connections in Settings > Connections > Cloud Servers. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource.",
+  "maturity": "beta",
+  "resourceTypes": [
+    "cloudflare"
+  ],
+  "scopes": [
+    "lifecycle:resources",
+    "connection:mark",
+    "contentCache:read",
+    "contentCache:write",
+    "events:emit",
+    "network:http",
+    "resource:config:write",
+    "resources:read",
+    "resources:write",
+    "cloudflare:read",
+    "cloudflare:write",
+    "system:sidecar"
+  ],
+  "categories": [
+    {
+      "id": "connection",
+      "label": "Connection"
+    },
+    {
+      "id": "auth",
+      "label": "Auth"
+    },
+    {
+      "id": "content",
+      "label": "Content"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/cloudflare-core.health",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for the cloudflare-core sidecar registration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.getResourceContext",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Return a markdown context summary for the agent UI.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.initResource",
+      "category": "auth",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Initialize the resource using its assigned Cloud Servers connection.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.checkConnection",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Re-verify the stored Cloudflare API token and broadcast connection status.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tokenExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresSoon": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "resourceId",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.listAccounts",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List the Cloudflare accounts visible to the stored token.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.setAccount",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Set the default Cloudflare account used for account-scoped endpoints.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "accountId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "defaultAccountId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "defaultAccountId"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.scanCapabilities",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Probe each Cloudflare capability area and persist the enabled/disabled map.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "scannedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "capabilities",
+          "scannedAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.apiRequest",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Generic Cloudflare v4 API escape hatch: { method, path, query?, body?, accountScoped? }. Path is relative to client/v4/.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "body": {},
+          "accountScoped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/cloudflare-core.checkConnection",
+    "@rightplace/cloudflare-core.listAccounts",
+    "@rightplace/cloudflare-core.setAccount",
+    "@rightplace/cloudflare-core.scanCapabilities",
+    "@rightplace/cloudflare-core.apiRequest"
+  ],
+  "events": {
+    "publishes": [
+      "@rightplace/cloudflare-core.connection.changed",
+      "@rightplace/cloudflare-core.auth.expired"
+    ],
+    "subscribes": []
+  },
+  "outboundUrl": [
+    "api.cloudflare.com"
+  ],
+  "httpProfile": {
+    "baseUrlTemplate": "https://api.cloudflare.com/client/v4/",
+    "auth": {
+      "type": "header",
+      "name": "Authorization",
+      "valuePrefix": "Bearer ",
+      "credential": {
+        "source": "cloudServer",
+        "key": "cloudflare"
+      }
+    }
+  },
+  "folderTemplate": "rightplace/cloudflare/{slug}",
+  "addForm": {
+    "title": "Add Cloudflare Applet",
+    "submitLabel": "Add Cloudflare",
+    "fields": [
+      {
+        "id": "accountId",
+        "type": "text",
+        "key": "defaultAccountId",
+        "label": "Account ID",
+        "placeholder": "Optional: choose after connecting, or enter your Account ID (hex ID from dashboard URL)"
+      },
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "widgetPanels": [],
+  "skills": [],
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm",
+    "commands": [
+      "cmd_get_resource"
+    ]
+  }
+}

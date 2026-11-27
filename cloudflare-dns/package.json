@@ -1,0 +1,8 @@
+{
+  "name": "@rightplace-internal/cloudflare-dns-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rprp applet dev"
+  }
+}

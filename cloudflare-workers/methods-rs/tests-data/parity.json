@@ -1,0 +1,1607 @@
+[
+ {
+  "verb": "health",
+  "params": {},
+  "replies": {},
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [],
+  "result": {
+   "ok": true,
+   "appletId": "@rightplace/cloudflare-workers",
+   "pid": 0
+  },
+  "error": null
+ },
+ {
+  "verb": "syncWorkers",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"w1\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":1}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts?page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_workers",
+     "items": [
+      {
+       "id": "w1"
+      }
+     ],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "count": 1
+  },
+  "error": null
+ },
+ {
+  "verb": "syncWorkers",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"w1\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"w2\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":2}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts?page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts?page=2&per_page=50",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "contentCache.sync",
+    "params": {
+     "resourceId": "res-1",
+     "table": "cf_workers",
+     "items": [
+      {
+       "id": "w1"
+      },
+      {
+       "id": "w2"
+      }
+     ],
+     "primaryKey": "id",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "count": 2
+  },
+  "error": null
+ },
+ {
+  "verb": "getWorker",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "my worker/é"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"bindings\":[]}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts/my%20worker%2F%C3%A9/settings",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "settings": {
+    "bindings": []
+   }
+  },
+  "error": null
+ },
+ {
+  "verb": "getWorker",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "w"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts/w/settings",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "settings": null
+  },
+  "error": null
+ },
+ {
+  "verb": "listWorkerSecrets",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "w"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"name\":\"K\",\"type\":\"secret_text\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts/w/secrets",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [
+   {
+    "name": "K",
+    "type": "secret_text"
+   }
+  ],
+  "error": null
+ },
+ {
+  "verb": "listWorkerSecrets",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "w"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts/w/secrets",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [],
+  "error": null
+ },
+ {
+  "verb": "putWorkerSecret",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "w x",
+   "name": "K 1",
+   "text": "s3cr3t"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"name\":\"K 1\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "PUT",
+     "path": "accounts/acct1/workers/scripts/w%20x/secrets",
+     "body": "{\"name\":\"K 1\",\"text\":\"s3cr3t\",\"type\":\"secret_text\"}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Set Worker secret K 1 on w x",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "name": "K 1"
+  },
+  "error": null
+ },
+ {
+  "verb": "deleteWorkerSecret",
+  "params": {
+   "resourceId": "res-1",
+   "scriptName": "w x",
+   "name": "K 1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "DELETE",
+     "path": "accounts/acct1/workers/scripts/w%20x/secrets/K%201",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Deleted Worker secret K 1 from w x",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {},
+  "error": null
+ },
+ {
+  "verb": "listPagesProjects",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"name\":\"p\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":1}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects?page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [
+   {
+    "name": "p"
+   }
+  ],
+  "error": null
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "my proj"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"name\":\"my proj\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/my%20proj",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "name": "my proj"
+  },
+  "error": null
+ },
+ {
+  "verb": "listPagesDeployments",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"d1\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p/deployments?per_page=25",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [
+   {
+    "id": "d1"
+   }
+  ],
+  "error": null
+ },
+ {
+  "verb": "listQueues",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"queue_id\":\"q\"}]}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/queues",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [
+   {
+    "queue_id": "q"
+   }
+  ],
+  "error": null
+ },
+ {
+  "verb": "listQueues",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/queues",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [],
+  "error": null
+ },
+ {
+  "verb": "createQueue",
+  "params": {
+   "resourceId": "res-1",
+   "name": "q1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"queue_id\":\"q\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "POST",
+     "path": "accounts/acct1/queues",
+     "body": "{\"queue_name\":\"q1\"}",
+     "headers": {
+      "Content-Type": "application/json"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Created queue q1",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "queue_id": "q"
+  },
+  "error": null
+ },
+ {
+  "verb": "deleteQueue",
+  "params": {
+   "resourceId": "res-1",
+   "queueId": "q"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "DELETE",
+     "path": "accounts/acct1/queues/q",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "eventEmit",
+    "params": {
+     "name": "activity.log",
+     "payload": {
+      "resourceId": "res-1",
+      "message": "Deleted queue",
+      "severity": "info"
+     },
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {},
+  "error": null
+ },
+ {
+  "verb": "deleteQueue",
+  "params": {
+   "resourceId": "res-1",
+   "queueId": "q"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": null
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   }
+  ],
+  "result": null,
+  "error": "No Cloudflare account selected — open the Cloudflare applet and pick an account (defaultAccountId missing from resource config)."
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 403,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Invalid access token\"}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Invalid access token"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 500,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (500)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 500,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":1}],\"messages\":[],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (500)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 502,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "<html>Bad gateway</html>"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API GET accounts/acct1/pages/projects/p returned non-JSON (502): <html>Bad gateway</html>"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "not json xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API GET accounts/acct1/pages/projects/p returned non-JSON (200): not json xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "[1,2]"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "null"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "5"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API returned an invalid envelope (200)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":false,\"errors\":[{\"code\":7,\"message\":\"nope\"}],\"result\":null}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "nope"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":1,\"result\":{\"id\":\"x\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare API error (200)"
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"after-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "id": "after-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "0"
+     },
+     "body": "{}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "Cloudflare rate limit hit (1200 requests / 5 min). Wait a moment and retry."
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {
+      "retry-after": "abc"
+     },
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"nan-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "id": "nan-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 429,
+     "statusText": "",
+     "ok": false,
+     "headers": {},
+     "body": "{}"
+    },
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"default-retry\"}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": {
+   "id": "default-retry"
+  },
+  "error": null
+ },
+ {
+  "verb": "getPagesProject",
+  "params": {
+   "resourceId": "res-1",
+   "projectName": "p"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "$throw": "host refused"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/pages/projects/p",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": null,
+  "error": "host refused"
+ },
+ {
+  "verb": "listWorkers",
+  "params": {
+   "resourceId": "res-1"
+  },
+  "replies": {
+   "http.requestAuthed": [
+    {
+     "status": 200,
+     "statusText": "",
+     "ok": true,
+     "headers": {},
+     "body": "{\"success\":true,\"errors\":[],\"messages\":[],\"result\":[{\"id\":\"w1\"}],\"result_info\":{\"page\":1,\"per_page\":50,\"total_pages\":1}}"
+    }
+   ]
+  },
+  "defaults": {
+   "cloudServers.connection": {
+    "selectedAccountId": "acct1"
+   }
+  },
+  "calls": [
+   {
+    "name": "cloudServers.connection",
+    "params": {
+     "resourceId": "res-1"
+    }
+   },
+   {
+    "name": "http.requestAuthed",
+    "params": {
+     "resourceId": "res-1",
+     "method": "GET",
+     "path": "accounts/acct1/workers/scripts?page=1&per_page=50",
+     "appletId": "@rightplace/cloudflare-workers",
+     "manifestId": "@rightplace/cloudflare-workers"
+    }
+   }
+  ],
+  "result": [
+   {
+    "id": "w1"
+   }
+  ],
+  "error": null
+ }
+]
