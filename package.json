@@ -4,10 +4,11 @@
   "type": "module",
   "packageManager": "pnpm@10.21.0",
   "scripts": {
-    "build": "vite build --config vite.config.cloudflare-core.ts && vite build --config vite.config.cloudflare-dns.ts && vite build --config vite.config.cloudflare-security.ts && vite build --config vite.config.cloudflare-storage.ts && vite build --config vite.config.cloudflare-tunnels.ts && vite build --config vite.config.cloudflare-workers.ts",
+    "build": "node scripts/build.mjs",
     "dev": "rprp applet dev",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:page": "node scripts/build.mjs --page"
   },
   "dependencies": {
     "@rightplace/applet-sdk": "link:../../rightplace-project/apps/rightplace-applet-sdk",
