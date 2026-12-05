@@ -1,0 +1,57 @@
+// Wraps a sub-applet page. When the owner's capability scan marked this
+// area disabled, renders an "extend your token" empty state instead of
+// letting every call 403. `unknown`/`enabled` both render children (the
+// page's own calls surface real errors inline).
+
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import type {
+  CfCapabilityArea,
+  CfCapabilityMap,
+  CloudflareResourceConfig,
+} from "../lib/types.js";
+
+interface Props {
+  ctx: AppletCtx;
+  area: CfCapabilityArea;
+  label: string;
+  children: ReactNode;
+}
+
+export function CapabilityGate({ ctx, area, label, children }: Props) {
+  const resourceId = ctx.resourceId ?? "";
+  const [state, setState] = useState<"loading" | "enabled" | "disabled" | "unknown">("loading");
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const cfg = await ctx.sdk?.resource?.getConfig?.<CloudflareResourceConfig>(resourceId);
+        const caps: CfCapabilityMap = cfg?.capabilities ?? {};
+        if (!cancelled) setState(caps[area] ?? "unknown");
+      } catch {
+        if (!cancelled) setState("unknown");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx, resourceId, area]);
+
+  if (state === "loading") {
+    return <div className="comp-cloudflare-capability-gate p-6 opacity-70">Loading...</div>;
+  }
+  if (state === "disabled") {
+    return (
+      <div className="comp-cloudflare-capability-gate flex flex-col items-center gap-2 p-8 text-center">
+        <p className="font-medium">This token doesn't grant {label} access</p>
+        <p className="max-w-md opacity-70">
+          Edit the token's permissions at dash.cloudflare.com/profile/api-tokens, then open the
+          Cloudflare overview page and click Re-scan.
+        </p>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
