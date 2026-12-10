@@ -1,0 +1,23 @@
+// @rightplace/cloudflare-core bundle entry — v2 defineApplet.
+// Owner applet for the `cloudflare` resource type: connection, account
+// selection, capability scan, and the generic apiRequest escape hatch.
+
+import { createElement } from "react";
+import { defineApplet } from "@rightplace/applet-sdk/v2";
+
+import CloudflareCorePage from "./components/CloudflareCorePage.js";
+
+const APPLET_ID = "@rightplace/cloudflare-core";
+const BUNDLE_ID = "@rightplace/cloudflare-core";
+
+export const CLOUDFLARE_CORE_APPLET_ID = APPLET_ID;
+
+export const mount = defineApplet({
+  id: APPLET_ID,
+  bundleId: BUNDLE_ID,
+  methods: [], // backend methods: applet.json + Rust Wasm module
+  entities: [],
+  events: [],
+  resourceTypes: ["cloudflare"],
+  render: ({ ctx }) => createElement(CloudflareCorePage, { ctx }),
+}).mount;

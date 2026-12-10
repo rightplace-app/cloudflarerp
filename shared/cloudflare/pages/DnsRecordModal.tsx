@@ -13,7 +13,7 @@ import {
   SelectValue,
   Switch,
 } from "@rightplace/ui";
-import type { CfDnsRecord } from "@shared/cloudflare/lib/types.js";
+import type { CfDnsRecord } from "../../cloudflare/lib/types.js";
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA", "PTR"];
 

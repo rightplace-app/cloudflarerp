@@ -8,11 +8,11 @@ import { Button } from "@rightplace/ui";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
 import { DbTable, createSqliteRunnerAdapter } from "@rightplace/db-table";
 import type { DbAdapter } from "@rightplace/db-table";
-import { CfTable } from "@shared/cloudflare/components/CfTable.js";
-import { CapabilityGate } from "@shared/cloudflare/components/CapabilityGate.js";
-import { ConfirmModal } from "@shared/cloudflare/components/ConfirmModal.js";
-import { NamePromptModal } from "@shared/cloudflare/components/NamePromptModal.js";
-import { useAsyncAction, useCfMethods } from "@shared/cloudflare/components/useCfMethods.js";
+import { CfTable } from "../../cloudflare/components/CfTable.js";
+import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
+import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
+import { NamePromptModal } from "../../cloudflare/components/NamePromptModal.js";
+import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
 import type {
   CfCapabilityArea,
   CfD1Database,
@@ -20,7 +20,7 @@ import type {
   CfKvKey,
   CfKvNamespace,
   CfR2Bucket,
-} from "@shared/cloudflare/lib/types.js";
+} from "../../cloudflare/lib/types.js";
 
 const ST = "@rightplace/cloudflare-storage";
 

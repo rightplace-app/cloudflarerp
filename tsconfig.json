@@ -7,7 +7,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "jsx": "react-jsx",
-    "lib": ["ES2022", "DOM"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vitest/globals"],
     "baseUrl": ".",
     "paths": {
@@ -33,5 +33,5 @@
       "@/stores/projectAtoms": ["./node_modules/@rightplace/applet-host-compat/src/compat/projectAtoms"],
     }
   },
-  "include": ["cloudflare-core/src", "cloudflare-dns/src", "cloudflare-security/src", "cloudflare-storage/src", "cloudflare-tunnels/src", "cloudflare-workers/src", "cloudflare-core/tests", "cloudflare-dns/tests", "cloudflare-security/tests", "cloudflare-storage/tests", "cloudflare-tunnels/tests", "cloudflare-workers/tests", "shared"]
+  "include": ["page", "modules", "shared", "tests"]
 }

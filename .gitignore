@@ -1,7 +1,9 @@
 **/dist/
-**/methods-rs/target/
+**/backend/target/
 .rprp/
 dist/
-methods-rs/target/
+backend/target/
 node_modules/
 native/sheet-engine/target/
+
+**/modules/*/backend/target/

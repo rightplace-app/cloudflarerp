@@ -1,0 +1,423 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm"
+  },
+  "id": "@rightplace/cloudflare-security",
+  "version": "0.0.3",
+  "published": false,
+  "name": "Cloudflare Zero Trust",
+  "author": "RightPlace Team",
+  "icon": "Shield",
+  "color": "#f6821f",
+  "category": "Infrastructure",
+  "description": "Zero Trust Access: applications, policies, service tokens.",
+  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for Zero Trust Access: CRUD Access applications and their policies, list service tokens. Account-scoped via the parent Cloudflare resource.",
+  "maturity": "beta",
+  "parentApplet": "@rightplace/cloudflare-core",
+  "subPath": "security",
+  "subLabel": "Zero Trust",
+  "subIcon": "Shield",
+  "subOrder": 50,
+  "pairedOnly": true,
+  "resourceTypes": [],
+  "scopes": [
+    "contentCache:read",
+    "contentCache:write",
+    "events:emit",
+    "network:http",
+    "resources:read",
+    "resources:write",
+    "cloudflare:read",
+    "cloudflare:write",
+    "system:sidecar"
+  ],
+  "categories": [
+    {
+      "id": "content",
+      "label": "Content"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/cloudflare-security.health",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for the cloudflare-security sidecar registration.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.listAccessApps",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List Zero Trust Access applications.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.getAccessApp",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Read one Access application by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.createAccessApp",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create an Access application: { app: { name, domain, type?, session_duration? } }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "app": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "app"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.updateAccessApp",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update an Access application by id (full PUT of the app object).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "app": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId",
+          "app"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.deleteAccessApp",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete an Access application by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.listAccessPolicies",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List an Access app's policies.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.createAccessPolicy",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Create a policy: { appId, policy: { name, decision, include } }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId",
+          "policy"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.updateAccessPolicy",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Update a policy: { appId, policyId, policy } (full PUT).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "policyId": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId",
+          "policyId",
+          "policy"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.deleteAccessPolicy",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": true,
+      "description": "Delete a policy: { appId, policyId }.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "policyId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "appId",
+          "policyId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-security.listServiceTokens",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "List Access service tokens.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/cloudflare-security.listAccessApps",
+    "@rightplace/cloudflare-security.getAccessApp",
+    "@rightplace/cloudflare-security.createAccessApp",
+    "@rightplace/cloudflare-security.updateAccessApp",
+    "@rightplace/cloudflare-security.deleteAccessApp",
+    "@rightplace/cloudflare-security.listAccessPolicies",
+    "@rightplace/cloudflare-security.createAccessPolicy",
+    "@rightplace/cloudflare-security.updateAccessPolicy",
+    "@rightplace/cloudflare-security.deleteAccessPolicy",
+    "@rightplace/cloudflare-security.listServiceTokens"
+  ],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "outboundUrl": [
+    "api.cloudflare.com"
+  ],
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "widgetPanels": [],
+  "skills": []
+}

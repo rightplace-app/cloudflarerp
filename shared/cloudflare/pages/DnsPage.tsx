@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
 import { ArrowLeft, Eraser, Plus, RefreshCw } from "lucide-react";
-import { CfTable } from "@shared/cloudflare/components/CfTable.js";
-import { CapabilityGate } from "@shared/cloudflare/components/CapabilityGate.js";
-import { ConfirmModal } from "@shared/cloudflare/components/ConfirmModal.js";
-import { useAsyncAction, useCfMethods } from "@shared/cloudflare/components/useCfMethods.js";
-import type { CfDnsRecord, CfZone } from "@shared/cloudflare/lib/types.js";
+import { CfTable } from "../../cloudflare/components/CfTable.js";
+import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
+import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
+import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
+import type { CfDnsRecord, CfZone } from "../../cloudflare/lib/types.js";
 import DnsRecordModal, { type DnsRecordFormInput } from "./DnsRecordModal.js";
 
 const DNS = "@rightplace/cloudflare-dns";

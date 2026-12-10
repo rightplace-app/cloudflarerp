@@ -1,8 +1,0 @@
-{
-  "name": "@rightplace-internal/cloudflare-tunnels-development",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "rprp applet dev"
-  }
-}
