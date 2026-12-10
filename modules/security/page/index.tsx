@@ -1,7 +1,7 @@
 // @rightplace/cloudflare-security bundle entry — v2 defineApplet.
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
-import SecurityPage from "../../../shared/cloudflare/pages/SecurityPage.js";
+import SecurityPage from "../../../page/shared/cloudflare/pages/SecurityPage.js";
 
 const APPLET_ID = "@rightplace/cloudflare-security";
 const BUNDLE_ID = "@rightplace/cloudflare-core";

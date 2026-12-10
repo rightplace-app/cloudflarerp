@@ -24,8 +24,8 @@ import {
   type CfAccount,
   type CfCapabilityMap,
   type CloudflareResourceConfig,
-} from "../../shared/cloudflare/lib/types.js";
-import { cfErrorMessage } from "../../shared/cloudflare/lib/formatError.js";
+} from "../shared/cloudflare/lib/types.js";
+import { cfErrorMessage } from "../shared/cloudflare/lib/formatError.js";
 
 const CORE = "@rightplace/cloudflare-core";
 

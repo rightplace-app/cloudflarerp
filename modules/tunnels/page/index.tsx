@@ -1,7 +1,7 @@
 // @rightplace/cloudflare-tunnels bundle entry — v2 defineApplet.
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
-import TunnelsPage from "../../../shared/cloudflare/pages/TunnelsPage.js";
+import TunnelsPage from "../../../page/shared/cloudflare/pages/TunnelsPage.js";
 
 const APPLET_ID = "@rightplace/cloudflare-tunnels";
 const BUNDLE_ID = "@rightplace/cloudflare-core";

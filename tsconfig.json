@@ -17,7 +17,7 @@
       "react-dom/*": ["./node_modules/@types/react-dom/*"],
       "@/lib/utils": ["../../rightplace-project/packages/smart-table/src/lib/utils.ts"],
       "@rightplace/applet-host-compat/*": ["./node_modules/@rightplace/applet-host-compat/src/*"],
-      "@shared/*": ["./shared/*"],
+      "@shared/*": ["./page/shared/*"],
       "@/components/resource/NameEnvironmentRow": ["./node_modules/@rightplace/applet-host-compat/src/forms/NameEnvironmentRow"],
       "@/stores/placeAtoms": ["./node_modules/@rightplace/applet-host-compat/src/compat/placeAtoms"],
       "@/components/MonacoEditor": ["../../rightplace-project/apps/rightplace-core/src/components/MonacoEditor.tsx"],

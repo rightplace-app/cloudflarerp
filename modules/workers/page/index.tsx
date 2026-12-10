@@ -1,7 +1,7 @@
 // @rightplace/cloudflare-workers bundle entry — v2 defineApplet.
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
-import WorkersPage from "../../../shared/cloudflare/pages/WorkersPage.js";
+import WorkersPage from "../../../page/shared/cloudflare/pages/WorkersPage.js";
 
 const APPLET_ID = "@rightplace/cloudflare-workers";
 const BUNDLE_ID = "@rightplace/cloudflare-core";

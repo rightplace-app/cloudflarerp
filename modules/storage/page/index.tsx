@@ -3,7 +3,7 @@
 
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
-import StoragePage from "../../../shared/cloudflare/pages/StoragePage.js";
+import StoragePage from "../../../page/shared/cloudflare/pages/StoragePage.js";
 
 const APPLET_ID = "@rightplace/cloudflare-storage";
 const BUNDLE_ID = "@rightplace/cloudflare-core";

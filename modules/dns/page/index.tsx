@@ -3,7 +3,7 @@
 
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
-import DnsPage from "../../../shared/cloudflare/pages/DnsPage.js";
+import DnsPage from "../../../page/shared/cloudflare/pages/DnsPage.js";
 
 const APPLET_ID = "@rightplace/cloudflare-dns";
 const BUNDLE_ID = "@rightplace/cloudflare-core";
