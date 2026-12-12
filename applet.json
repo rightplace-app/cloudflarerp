@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -21,7 +21,6 @@
       "@rightplace/cloudflare-workers"
     ]
   },
-  "published": false,
   "name": "Cloudflare",
   "author": "RightPlace Team",
   "icon": "Cloud",

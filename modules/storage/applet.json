@@ -6,8 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-storage",
-  "version": "0.0.3",
-  "published": false,
+  "version": "0.0.4",
   "name": "Cloudflare Storage",
   "author": "RightPlace Team",
   "icon": "Database",
