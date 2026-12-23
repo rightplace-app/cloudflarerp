@@ -27,7 +27,7 @@
   "color": "#f6821f",
   "category": "Infrastructure",
   "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
-  "agent_instruction": "Manage connections in Settings > Connections > Cloud Servers. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource.",
+  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource.",
   "maturity": "beta",
   "resourceTypes": [
     "cloudflare"
@@ -44,7 +44,9 @@
     "resources:write",
     "cloudflare:read",
     "cloudflare:write",
-    "system:sidecar"
+    "system:sidecar",
+    "places:write",
+    "navigation:write"
   ],
   "categories": [
     {

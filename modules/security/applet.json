@@ -31,7 +31,9 @@
     "resources:write",
     "cloudflare:read",
     "cloudflare:write",
-    "system:sidecar"
+    "system:sidecar",
+    "places:write",
+    "navigation:write"
   ],
   "categories": [
     {

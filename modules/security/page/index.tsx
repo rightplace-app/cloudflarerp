@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
 import SecurityPage from "../../../page/shared/cloudflare/pages/SecurityPage.js";
+import { CloudflareFrame } from "../../../page/shared/cloudflare/components/CloudflareFrame.js";
 
 const APPLET_ID = "@rightplace/cloudflare-security";
 const BUNDLE_ID = "@rightplace/cloudflare-core";
@@ -13,5 +14,6 @@ export const mount = defineApplet({
   entities: [],
   events: [],
   resourceTypes: [],
-  render: ({ ctx }) => createElement(SecurityPage, { ctx }),
+  render: ({ ctx }) =>
+    createElement(CloudflareFrame, { ctx, slug: "cloudflare-security", children: createElement(SecurityPage, { ctx }) }),
 }).mount;

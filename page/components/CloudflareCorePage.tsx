@@ -3,8 +3,8 @@
 // Owner page of the Cloudflare applet: connection, account selection and
 // the capability overview. The areas (DNS, Storage, Workers, Tunnels,
 // Zero Trust) are modules of this applet (`parentApplet` in their
-// applet.json), so the host lists them under the Cloudflare resource in
-// the sidebar, the same way WordPress lists its modules.
+// applet.json); `CloudflareFrame` lists them in the left sidebar and shows
+// the connect view while no connection is assigned.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
@@ -26,6 +26,7 @@ import {
   type CloudflareResourceConfig,
 } from "../shared/cloudflare/lib/types.js";
 import { cfErrorMessage } from "../shared/cloudflare/lib/formatError.js";
+import { openCloudAccounts } from "../shared/cloudflare/components/CloudflareFrame.js";
 
 const CORE = "@rightplace/cloudflare-core";
 
@@ -51,7 +52,6 @@ export default function CloudflareCorePage({ ctx }: Props) {
   const [manualAccountId, setManualAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
 
   const loadConfig = useCallback(async () => {
     try {
@@ -86,15 +86,8 @@ export default function CloudflareCorePage({ ctx }: Props) {
   const accounts: CfAccount[] = config.accounts ?? [];
   const capabilities: CfCapabilityMap = config.capabilities ?? {};
 
-  const manageConnection = async () => {
-    setBusy(true);
-    try {
-      if (!ctx.sdk.ui?.openAppletContentOverlay) throw new Error("Open Settings > Connections > Cloud Servers.");
-      await ctx.sdk.ui.openAppletContentOverlay({ hostRoute: "/settings/cloud-servers", title: "Cloud Servers" });
-      await refreshStatus();
-      await loadConfig();
-    } catch (e) { setError(cfErrorMessage(e)); }
-    finally { setBusy(false); }
+  const manageConnection = () => {
+    openCloudAccounts(ctx).catch((e) => setError(cfErrorMessage(e)));
   };
 
   const handleRescan = async () => {
@@ -166,15 +159,15 @@ export default function CloudflareCorePage({ ctx }: Props) {
       {expiresSoon && (
         <div className="comp-cloudflare-core__expiry-warning flex items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-amber-600">
           <AlertTriangle className="h-4 w-4" />
-          This API token expires within 14 days. Replace it in Cloud Servers.
+          This API token expires within 14 days. Replace it in Cloud accounts.
         </div>
       )}
 
       {!connected ? (
         <div className="comp-cloudflare-core__connect space-y-3 p-4">
-          <p>Choose a Cloud Servers connection for this Applet.</p>
+          <p>{status === "loading" ? "Checking the connection..." : "Cloudflare did not accept this connection."}</p>
           {error && <p role="alert" className="comp-cloudflare-core__error text-destructive">{error}</p>}
-          <Button onClick={() => void manageConnection()} disabled={busy}>Open Cloud Servers</Button>
+          {status !== "loading" && <Button onClick={manageConnection} disabled={busy}>Open Cloud accounts</Button>}
         </div>
       ) : (
         <div className="comp-cloudflare-core__content min-w-0 flex-1 overflow-auto">
@@ -309,7 +302,7 @@ function OverviewPanel({
 
       <div className="comp-cloudflare-core__danger space-y-2 border-t pt-4">
         <Button variant="outline" size="sm" onClick={() => onManage()} disabled={busy}>
-          Manage connection in Cloud Servers
+          Manage connection in Cloud accounts
         </Button>
       </div>
     </div>

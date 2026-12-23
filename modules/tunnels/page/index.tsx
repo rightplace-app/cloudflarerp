@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
 import TunnelsPage from "../../../page/shared/cloudflare/pages/TunnelsPage.js";
+import { CloudflareFrame } from "../../../page/shared/cloudflare/components/CloudflareFrame.js";
 
 const APPLET_ID = "@rightplace/cloudflare-tunnels";
 const BUNDLE_ID = "@rightplace/cloudflare-core";
@@ -13,5 +14,6 @@ export const mount = defineApplet({
   entities: [],
   events: [],
   resourceTypes: [],
-  render: ({ ctx }) => createElement(TunnelsPage, { ctx }),
+  render: ({ ctx }) =>
+    createElement(CloudflareFrame, { ctx, slug: "cloudflare-tunnels", children: createElement(TunnelsPage, { ctx }) }),
 }).mount;

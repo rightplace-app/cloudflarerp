@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
 
 import CloudflareCorePage from "./components/CloudflareCorePage.js";
+import { CloudflareFrame } from "./shared/cloudflare/components/CloudflareFrame.js";
 
 const APPLET_ID = "@rightplace/cloudflare-core";
 const BUNDLE_ID = "@rightplace/cloudflare-core";
@@ -19,5 +20,6 @@ export const mount = defineApplet({
   entities: [],
   events: [],
   resourceTypes: ["cloudflare"],
-  render: ({ ctx }) => createElement(CloudflareCorePage, { ctx }),
+  render: ({ ctx }) =>
+    createElement(CloudflareFrame, { ctx, slug: "cloudflare-core", children: createElement(CloudflareCorePage, { ctx }) }),
 }).mount;

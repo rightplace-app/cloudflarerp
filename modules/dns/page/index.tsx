@@ -4,6 +4,7 @@
 import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
 import DnsPage from "../../../page/shared/cloudflare/pages/DnsPage.js";
+import { CloudflareFrame } from "../../../page/shared/cloudflare/components/CloudflareFrame.js";
 
 const APPLET_ID = "@rightplace/cloudflare-dns";
 const BUNDLE_ID = "@rightplace/cloudflare-core";
@@ -15,5 +16,6 @@ export const mount = defineApplet({
   entities: [],
   events: [],
   resourceTypes: [],
-  render: ({ ctx }) => createElement(DnsPage, { ctx }),
+  render: ({ ctx }) =>
+    createElement(CloudflareFrame, { ctx, slug: "cloudflare-dns", children: createElement(DnsPage, { ctx }) }),
 }).mount;
