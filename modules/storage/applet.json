@@ -33,7 +33,9 @@
     "cloudflare:write",
     "system:sidecar",
     "places:write",
-    "navigation:write"
+    "navigation:write",
+    "fs:local:read",
+    "fs:local:write"
   ],
   "categories": [
     {
@@ -157,6 +159,118 @@
         "required": [
           "resourceId",
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listBucketAddresses",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Where the public can read an R2 bucket: its own domains and Cloudflare's r2.dev address, each with whether it is ready.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "bucket"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.putObject",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": false,
+      "description": "Upload a file into an R2 bucket. The caller lends the file: leaseId is a read lease of its own. Called by other Applets, not by agents.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "Where it lies in the bucket, such as 2026/12/harbour.jpg."
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "leaseId": {
+            "type": "string"
+          },
+          "upload": {
+            "type": "string",
+            "description": "A new name for each attempt."
+          }
+        },
+        "required": [
+          "resourceId",
+          "bucket",
+          "key",
+          "contentType",
+          "leaseId",
+          "upload"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.deleteObjects",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "defaultEnabled": false,
+      "description": "Delete up to 100 files from an R2 bucket by their keys.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "resourceId",
+          "bucket",
+          "keys"
         ],
         "additionalProperties": false
       },
@@ -704,6 +818,7 @@
     "@rightplace/cloudflare-storage.listBuckets",
     "@rightplace/cloudflare-storage.createBucket",
     "@rightplace/cloudflare-storage.deleteBucket",
+    "@rightplace/cloudflare-storage.listBucketAddresses",
     "@rightplace/cloudflare-storage.listD1Databases",
     "@rightplace/cloudflare-storage.createD1Database",
     "@rightplace/cloudflare-storage.deleteD1Database",
