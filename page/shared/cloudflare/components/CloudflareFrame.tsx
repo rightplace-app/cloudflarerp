@@ -19,10 +19,10 @@ export async function openCloudAccounts(ctx: AppletCtx): Promise<void> {
 
 type MethodsBag = Record<string, (params: unknown) => Promise<unknown>>;
 
-/** A new connection's accounts are read into the Resource before a module works with it. */
-async function prepareConnection(ctx: AppletCtx, resourceId: string, assigned: { id: string; revision: number }): Promise<void> {
-  const config = await ctx.sdk.resource?.getConfig?.<{ cloudServerId?: string; cloudServerRevision?: number }>(resourceId);
-  if (config?.cloudServerId === assigned.id && config.cloudServerRevision === assigned.revision) return;
+/** A new connection has no selected account until its accounts are read into the Resource, which
+ *  only the Overview's check does. A module may not read the Resource's settings itself. */
+export async function prepareConnection(ctx: AppletCtx, resourceId: string, assigned: { selectedAccountId?: string }): Promise<void> {
+  if (assigned.selectedAccountId) return;
   await (ctx as unknown as { methods: MethodsBag }).methods["@rightplace/cloudflare-core.checkConnection"]({ resourceId });
 }
 
