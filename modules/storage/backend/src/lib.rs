@@ -9,8 +9,10 @@
 //! `host-ctx.ts`.
 
 mod cf;
+mod objects;
 
 use cf::{acct_path, cf_api, cf_api_all, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
+use objects::{delete_objects, list_bucket_addresses, put_object};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -21,6 +23,9 @@ rp_applet_guest::methods! {
     listBuckets => list_buckets,
     createBucket => create_bucket,
     deleteBucket => delete_bucket,
+    putObject => put_object,
+    deleteObjects => delete_objects,
+    listBucketAddresses => list_bucket_addresses,
     listD1Databases => list_d1_databases,
     createD1Database => create_d1_database,
     deleteD1Database => delete_d1_database,
