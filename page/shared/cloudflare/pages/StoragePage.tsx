@@ -2,7 +2,7 @@
 // D1 opens the full db-table editor (table browser + SQL console) via the
 // shared SQLite-over-runSql adapter; KV opens a key browser.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
@@ -50,6 +50,11 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const [kvKeys, setKvKeys] = useState<CfKvKey[]>([]);
   const [kvSelected, setKvSelected] = useState<string | null>(null);
   const [kvValue, setKvValue] = useState("");
+  // Whether the value in the box is the selected key's. Only then may it be saved.
+  const [kvLoaded, setKvLoaded] = useState(false);
+  // What was opened last. An answer for anything else is dropped, so nothing shows or is saved under another name.
+  const kvOpenedNs = useRef("");
+  const kvOpenedKey = useRef("");
 
   const load = useCallback(
     (s: Section) =>
@@ -104,18 +109,28 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const openKvKey = (key: string) =>
     runAction(async () => {
       if (!kvNs) return;
+      const wanted = `${kvNs.id}\n${key}`;
+      kvOpenedKey.current = wanted;
       setKvSelected(key);
+      setKvValue("");
+      setKvLoaded(false);
       const res = await call<{ value: string }>(`${ST}.getKvValue`, { namespaceId: kvNs.id, key });
+      if (kvOpenedKey.current !== wanted) return;
       setKvValue(res.value);
+      setKvLoaded(true);
     });
 
   const loadKvKeys = (ns: CfKvNamespace) =>
     runAction(async () => {
+      kvOpenedNs.current = ns.id;
+      kvOpenedKey.current = "";
       setKvNs(ns);
+      setKvKeys([]);
       setKvSelected(null);
       setKvValue("");
+      setKvLoaded(false);
       const res = await call<{ keys: CfKvKey[] }>(`${ST}.listKvKeys`, { namespaceId: ns.id });
-      setKvKeys(res.keys);
+      if (kvOpenedNs.current === ns.id) setKvKeys(res.keys);
     });
 
   const activeArea = SECTIONS.find((s) => s.id === section)!.area;
@@ -310,7 +325,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
                     <div>
                       <Button
                         size="sm"
-                        disabled={busy}
+                        disabled={busy || !kvLoaded}
                         onClick={() =>
                           void runAction(async () => {
                             await call(`${ST}.putKvValue`, { namespaceId: kvNs.id, key: kvSelected, value: kvValue });

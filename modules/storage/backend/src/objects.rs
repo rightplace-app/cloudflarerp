@@ -1,5 +1,5 @@
 //! Files in an R2 bucket: uploaded with the connection the user already has, so no key is made.
-use crate::cf::{acct_path, cf_api, enc, log_activity, str_param, Req, R};
+use crate::cf::{acct_path, cf_api, enc, log_activity, plain_path, str_param, Req, R};
 use crate::APPLET_ID;
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
@@ -36,6 +36,7 @@ pub fn put_object(ctx: &Ctx, params: Value) -> R {
     let (bucket, key) = (str_param(&params, "bucket")?, str_param(&params, "key")?);
     let (lease, upload, content_type) = (str_param(&params, "leaseId")?, str_param(&params, "upload")?, str_param(&params, "contentType")?);
     let path = object_path(ctx, &resource_id, &bucket, &key)?;
+    plain_path(&path)?;
     let name = key.rsplit('/').next().unwrap_or("file");
     let staged = ctx.op("files.stageUpload", with_identity(&resource_id, json!({ "leaseId": lease, "operationId": format!("r2:{upload}"), "fileName": name })))?;
     let artifact = staged["artifactId"].clone();

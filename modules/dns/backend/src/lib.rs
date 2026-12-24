@@ -144,6 +144,17 @@ fn record_body(p: &Value) -> Value {
     Value::Object(body)
 }
 
+/// What an edit sends: only the fields it was given. PATCH keeps the rest of the record (comment, tags, TTL, proxy).
+fn record_changes(p: &Value) -> Value {
+    let mut body = Map::new();
+    for key in ["type", "name", "content", "ttl", "proxied", "priority", "comment"] {
+        if let Some(v) = p.get(key).filter(|v| !v.is_null()) {
+            body.insert(key.into(), v.clone());
+        }
+    }
+    Value::Object(body)
+}
+
 fn create_dns_record(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let zone_id = str_param(&params, "zoneId")?;
@@ -162,7 +173,7 @@ fn update_dns_record(ctx: &Ctx, params: Value) -> R {
     let record = cf_api(
         ctx,
         &resource_id,
-        &Req::new("PUT", format!("zones/{zone_id}/dns_records/{record_id}")).body(record_body(&params)),
+        &Req::new("PATCH", format!("zones/{zone_id}/dns_records/{record_id}")).body(record_changes(&params)),
     )?;
     let _ = do_sync_records(ctx, &resource_id, &zone_id);
     let name = js_string(params.get("name").unwrap_or(&Value::Null));
@@ -180,3 +191,31 @@ fn delete_dns_record(ctx: &Ctx, params: Value) -> R {
     Ok(result)
 }
 
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    use rp_applet_guest::testing::set_op_handler;
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn an_edit_leaves_what_it_does_not_name() {
+        let sent: Rc<RefCell<Vec<Value>>> = Default::default();
+        let seen = sent.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "http.requestAuthed" => {
+                    seen.borrow_mut().push(p.clone());
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": {} }).to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) };
+        update_dns_record(&ctx, json!({ "resourceId": "C1", "zoneId": "z", "recordId": "r", "type": "A", "name": "www", "content": "192.0.2.2" })).unwrap();
+        let first = &sent.borrow()[0];
+        assert_eq!(first["method"], "PATCH");
+        let body: Value = match &first["body"] { Value::String(text) => serde_json::from_str(text).unwrap(), other => other.clone() };
+        assert_eq!(body, json!({ "type": "A", "name": "www", "content": "192.0.2.2" }));
+    }
+}

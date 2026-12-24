@@ -1,6 +1,6 @@
 // Three sections behind a toggle: Workers | Pages | Queues.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input, Label, Modal } from "@rightplace/ui";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
@@ -66,25 +66,37 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
     void load(section);
   }, [load, section]);
 
+  // What was opened last. An answer for anything else is dropped, so nothing shows under another name.
+  const opened = useRef("");
+
   const openWorker = (w: CfWorkerScript) =>
     runAction(async () => {
+      opened.current = w.id;
       setWorker(w);
+      setWorkerSettings(null);
+      setSecrets([]);
       const res = await call<{ settings: unknown }>(`${W}.getWorker`, { scriptName: w.id });
+      if (opened.current !== w.id) return;
       setWorkerSettings(res.settings);
-      setSecrets((await call<WorkerSecret[]>(`${W}.listWorkerSecrets`, { scriptName: w.id })) ?? []);
+      const listed = await call<WorkerSecret[]>(`${W}.listWorkerSecrets`, { scriptName: w.id });
+      if (opened.current === w.id) setSecrets(listed ?? []);
     });
 
   const reloadSecrets = (scriptName: string) =>
     runAction(async () => {
-      setSecrets((await call<WorkerSecret[]>(`${W}.listWorkerSecrets`, { scriptName })) ?? []);
+      const listed = await call<WorkerSecret[]>(`${W}.listWorkerSecrets`, { scriptName });
+      if (opened.current === scriptName) setSecrets(listed ?? []);
     });
 
   const openPagesProject = (p: CfPagesProject) =>
     runAction(async () => {
+      opened.current = p.name;
       setPagesProject(p);
+      setDeployments([]);
       const res = await call<{ result?: PagesDeployment[] } | PagesDeployment[]>(`${W}.listPagesDeployments`, {
         projectName: p.name,
       });
+      if (opened.current !== p.name) return;
       setDeployments(Array.isArray(res) ? res : (res.result ?? []));
     });
 

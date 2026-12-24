@@ -10,18 +10,10 @@ import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
 import { NamePromptModal } from "../../cloudflare/components/NamePromptModal.js";
 import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
 import type { CfTunnel, CfTunnelConnection } from "../../cloudflare/lib/types.js";
+import { configToSave, splitIngress, type IngressRule, type TunnelConfig } from "../../cloudflare/lib/tunnel-config.js";
 
 const T = "@rightplace/cloudflare-tunnels";
 
-interface IngressRule {
-  hostname?: string;
-  service?: string;
-  path?: string;
-}
-interface TunnelConfig {
-  ingress?: IngressRule[];
-  [k: string]: unknown;
-}
 
 function statusColor(status?: string): string {
   if (status === "healthy") return "text-emerald-600";
@@ -37,6 +29,8 @@ export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
   const [tunnel, setTunnel] = useState<(CfTunnel & { connections?: CfTunnelConnection[] }) | null>(null);
   const [rows, setRows] = useState<IngressRule[]>([]);
   const [catchAll, setCatchAll] = useState("http_status:404");
+  // The config as read. Without it nothing is saved: saving would replace rules nobody has seen.
+  const [loaded, setLoaded] = useState<TunnelConfig | null>(null);
   const [createModal, setCreateModal] = useState(false);
   const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
 
@@ -57,23 +51,23 @@ export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
     runAction(async () => {
       const full = await call<CfTunnel & { connections?: CfTunnelConnection[] }>(`${T}.getTunnel`, { tunnelId: t.id });
       setTunnel(full);
-      const cfg = (await call<{ config?: TunnelConfig }>(`${T}.getTunnelConfig`, { tunnelId: t.id }).catch(() => ({}))) as {
-        config?: TunnelConfig;
-      };
-      const ingress = cfg.config?.ingress ?? [];
-      const catchAllRule = ingress.length > 0 && ingress[ingress.length - 1].hostname === undefined ? ingress[ingress.length - 1] : null;
-      setRows(catchAllRule ? ingress.slice(0, -1) : ingress);
-      setCatchAll(catchAllRule?.service ?? "http_status:404");
+      setLoaded(null);
+      setRows([]);
+      setCatchAll("http_status:404");
+      const cfg = await call<{ config?: TunnelConfig | null }>(`${T}.getTunnelConfig`, { tunnelId: t.id });
+      const config = cfg?.config ?? {};
+      const { rules, catchAll: last } = splitIngress(config);
+      setLoaded(config);
+      setRows(rules);
+      setCatchAll(last?.service ?? "http_status:404");
     });
 
   const saveConfig = () => {
-    if (!tunnel) return;
-    const ingress: IngressRule[] = [
-      ...rows.filter((r) => (r.hostname ?? "").trim() && (r.service ?? "").trim()),
-      { service: catchAll.trim() || "http_status:404" },
-    ];
+    if (!tunnel || !loaded) return;
     void runAction(async () => {
-      await call(`${T}.updateTunnelConfig`, { tunnelId: tunnel.id, config: { ingress } });
+      const config = configToSave(loaded, rows, catchAll);
+      await call(`${T}.updateTunnelConfig`, { tunnelId: tunnel.id, config });
+      setLoaded(config);
     });
   };
 
@@ -92,7 +86,7 @@ export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
               <span className="font-medium">{tunnel.name}</span>
               <span className={statusColor(tunnel.status)}>{tunnel.status ?? "inactive"}</span>
               <div className="flex-1" />
-              <Button size="sm" onClick={saveConfig} disabled={busy}>
+              <Button size="sm" onClick={saveConfig} disabled={busy || !loaded}>
                 Save config
               </Button>
             </>
@@ -176,7 +170,7 @@ export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
                     variant="ghost"
                     size="sm"
                     onClick={() => setRows((r) => [...r, { hostname: "", service: "" }])}
-                    disabled={busy}
+                    disabled={busy || !loaded}
                   >
                     <Plus className="mr-1 h-3.5 w-3.5" /> Add rule
                   </Button>

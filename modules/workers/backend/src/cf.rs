@@ -148,6 +148,17 @@ struct Resp {
     body: String,
 }
 
+/// Ids are written into the path, so one must not be able to change what the path names: Core collapses `..`
+/// (also spelled `%2e`) before it sends, and `?` or `#` would end the path early.
+pub(crate) fn plain_path(path: &str) -> Result<(), MethodError> {
+    let odd = path.chars().any(|c| c.is_control() || matches!(c, '?' | '#' | '\\'));
+    let climbs = path.split('/').any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").trim(), "." | ".."));
+    if odd || climbs {
+        return Err(MethodError::invalid("an id or name contains characters that a Cloudflare path cannot carry"));
+    }
+    Ok(())
+}
+
 fn send(ctx: &Ctx, resource_id: &str, req: &Req, query: &[(String, String)]) -> Result<Resp, MethodError> {
     let body: Option<String> = match (&req.raw_body, &req.body) {
         (Some(raw), _) => Some(raw.clone()),
@@ -157,6 +168,7 @@ fn send(ctx: &Ctx, resource_id: &str, req: &Req, query: &[(String, String)]) -> 
     let mut params = Map::new();
     params.insert("resourceId".into(), json!(resource_id));
     params.insert("method".into(), json!(req.method));
+    plain_path(&req.path)?;
     params.insert("path".into(), json!(build_path(&req.path, query)));
     if let Some(body) = &body {
         params.insert("body".into(), json!(body));
@@ -237,12 +249,16 @@ pub(crate) fn cf_api(ctx: &Ctx, resource_id: &str, req: &Req) -> R {
 
 /// `cfApiAll`: page-number pagination, flattened.
 pub(crate) fn cf_api_all(ctx: &Ctx, resource_id: &str, req: &Req) -> Result<Vec<Value>, MethodError> {
-    const PER_PAGE: u64 = 50;
+    // Some lists take less than 50 (Pages projects takes 10): the request says so.
+    let asked = req.query.iter().find(|(key, _)| key == "per_page").and_then(|(_, value)| value.parse::<u64>().ok());
+    let per_page = asked.unwrap_or(50);
     let mut items: Vec<Value> = Vec::new();
     for page in 1..=40u64 {
         let mut query = req.query.clone();
         query.push(("page".into(), page.to_string()));
-        query.push(("per_page".into(), PER_PAGE.to_string()));
+        if asked.is_none() {
+            query.push(("per_page".into(), per_page.to_string()));
+        }
         let res = send(ctx, resource_id, req, &query)?;
         if !res.ok && res.status != 429 {
             let envelope: Option<Value> = serde_json::from_str(&res.body).ok();
@@ -267,7 +283,7 @@ pub(crate) fn cf_api_all(ctx: &Ctx, resource_id: &str, req: &Req) -> Result<Vec<
         // `result_info?.total_pages`: undefined when absent; null compares as 0.
         match envelope.get("result_info").and_then(|info| info.get("total_pages")) {
             None => {
-                if count < PER_PAGE {
+                if count < per_page {
                     break;
                 }
             }

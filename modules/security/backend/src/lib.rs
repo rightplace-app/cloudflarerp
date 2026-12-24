@@ -121,7 +121,17 @@ fn update_access_policy(ctx: &Ctx, params: Value) -> R {
     let app_id = str_param(&params, "appId")?;
     let policy_id = str_param(&params, "policyId")?;
     let path = acct_path(ctx, &resource_id, &format!("access/apps/{app_id}/policies/{policy_id}"))?;
-    let out = cf_api(ctx, &resource_id, &Req::new("PUT", path).body(field(&params, "policy")))?;
+    // Cloudflare replaces the whole policy, so what is not given (exclude, require, session length, approvals) is read and sent back.
+    let Value::Object(mut policy) = cf_api(ctx, &resource_id, &Req::get(path.clone()))? else {
+        return Err(MethodError::new("updateAccessPolicy: the policy could not be read, so nothing was changed"));
+    };
+    for key in ["id", "uid", "created_at", "updated_at", "reusable", "app_count"] {
+        policy.remove(key);
+    }
+    if let Value::Object(changes) = field(&params, "policy") {
+        policy.extend(changes);
+    }
+    let out = cf_api(ctx, &resource_id, &Req::new("PUT", path).body(Value::Object(policy)))?;
     log_activity(ctx, &resource_id, "Updated Access policy");
     Ok(out)
 }
@@ -142,3 +152,34 @@ fn list_service_tokens(ctx: &Ctx, params: Value) -> R {
     Ok(Value::Array(cf_api_all(ctx, &resource_id, &Req::get(path))?))
 }
 
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    use rp_applet_guest::testing::set_op_handler;
+    use std::{cell::RefCell, rc::Rc};
+
+    fn answer(result: Value) -> Value {
+        json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": result }).to_string() })
+    }
+
+    #[test]
+    fn a_policy_edit_keeps_what_it_does_not_name() {
+        let puts: Rc<RefCell<Vec<Value>>> = Default::default();
+        let seen = puts.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" if p["method"] == "PUT" => {
+                    seen.borrow_mut().push(match &p["body"] { Value::String(text) => serde_json::from_str(text).unwrap(), other => other.clone() });
+                    answer(json!({}))
+                }
+                "http.requestAuthed" => answer(json!({ "id": "p1", "created_at": "x", "name": "Team", "decision": "allow", "include": [{ "everyone": {} }], "exclude": [{ "geo": { "country_code": "XX" } }], "require": [{ "certificate": {} }], "session_duration": "1h" })),
+                _ => Value::Null,
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) };
+        update_access_policy(&ctx, json!({ "resourceId": "C1", "appId": "a", "policyId": "p1", "policy": { "name": "Staff" } })).unwrap();
+        assert_eq!(puts.borrow()[0], json!({ "name": "Staff", "decision": "allow", "include": [{ "everyone": {} }], "exclude": [{ "geo": { "country_code": "XX" } }], "require": [{ "certificate": {} }], "session_duration": "1h" }));
+    }
+}

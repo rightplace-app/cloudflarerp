@@ -152,6 +152,17 @@ struct Resp {
     body: String,
 }
 
+/// Ids are written into the path, so one must not be able to change what the path names: Core collapses `..`
+/// (also spelled `%2e`) before it sends, and `?` or `#` would end the path early.
+pub(crate) fn plain_path(path: &str) -> Result<(), MethodError> {
+    let odd = path.chars().any(|c| c.is_control() || matches!(c, '?' | '#' | '\\'));
+    let climbs = path.split('/').any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").trim(), "." | ".."));
+    if odd || climbs {
+        return Err(MethodError::invalid("an id or name contains characters that a Cloudflare path cannot carry"));
+    }
+    Ok(())
+}
+
 fn send(ctx: &Ctx, resource_id: &str, req: &Req, query: &[(String, String)]) -> Result<Resp, MethodError> {
     let body: Option<String> = match (&req.raw_body, &req.body) {
         (Some(raw), _) => Some(raw.clone()),
@@ -161,6 +172,7 @@ fn send(ctx: &Ctx, resource_id: &str, req: &Req, query: &[(String, String)]) -> 
     let mut params = Map::new();
     params.insert("resourceId".into(), json!(resource_id));
     params.insert("method".into(), json!(req.method));
+    plain_path(&req.path)?;
     params.insert("path".into(), json!(build_path(&req.path, query)));
     if let Some(body) = &body {
         params.insert("body".into(), json!(body));

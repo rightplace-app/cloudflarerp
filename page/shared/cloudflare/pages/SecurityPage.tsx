@@ -1,6 +1,6 @@
 // Zero Trust Access: Applications (+ policies) | Service Tokens.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input, Label, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@rightplace/ui";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
@@ -41,15 +41,22 @@ export default function SecurityPage({ ctx }: { ctx: AppletCtx }) {
     void load(section);
   }, [load, section]);
 
+  // The app opened last. Policies of another app are never shown under it.
+  const openedApp = useRef("");
+
   const openApp = (a: CfAccessApp) =>
     runAction(async () => {
+      openedApp.current = a.id;
       setApp(a);
-      setPolicies((await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId: a.id })) ?? []);
+      setPolicies([]);
+      const listed = await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId: a.id });
+      if (openedApp.current === a.id) setPolicies(listed ?? []);
     });
 
   const reloadPolicies = (appId: string) =>
     runAction(async () => {
-      setPolicies((await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId })) ?? []);
+      const listed = await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId });
+      if (openedApp.current === appId) setPolicies(listed ?? []);
     });
 
   return (

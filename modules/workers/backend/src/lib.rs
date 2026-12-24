@@ -112,7 +112,7 @@ fn delete_worker_secret(ctx: &Ctx, params: Value) -> R {
 fn list_pages_projects(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let path = acct_path(ctx, &resource_id, "pages/projects")?;
-    Ok(Value::Array(cf_api_all(ctx, &resource_id, &Req::get(path))?))
+    Ok(Value::Array(cf_api_all(ctx, &resource_id, &Req::get(path).query("per_page", 10))?))
 }
 
 fn get_pages_project(ctx: &Ctx, params: Value) -> R {
@@ -153,3 +153,54 @@ fn delete_queue(ctx: &Ctx, params: Value) -> R {
     Ok(out)
 }
 
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    use rp_applet_guest::testing::set_op_handler;
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn an_id_cannot_name_something_else() {
+        let asked: Rc<RefCell<Vec<String>>> = Default::default();
+        let seen = asked.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" => {
+                    seen.borrow_mut().push(p["path"].as_str().unwrap().to_owned());
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": {} }).to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) };
+        for id in ["../workers/scripts/live", "%2e%2e", "..", "q?force=true", "q#x", "a\\b"] {
+            assert!(delete_queue(&ctx, json!({ "resourceId": "C1", "queueId": id })).is_err(), "{id}");
+        }
+        assert!(asked.borrow().is_empty());
+        delete_queue(&ctx, json!({ "resourceId": "C1", "queueId": "0a1b" })).unwrap();
+        assert_eq!(asked.borrow()[0], "accounts/acc/queues/0a1b");
+    }
+
+    #[test]
+    fn pages_projects_are_read_ten_at_a_time() {
+        let asked: Rc<RefCell<Vec<String>>> = Default::default();
+        let seen = asked.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" => {
+                    seen.borrow_mut().push(p["path"].as_str().unwrap().to_owned());
+                    let body = json!({ "success": true, "result": [{ "name": "a" }], "result_info": { "total_pages": 2 } });
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": body.to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) };
+        let listed = list_pages_projects(&ctx, json!({ "resourceId": "C1" })).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+        assert_eq!(asked.borrow()[..], ["accounts/acc/pages/projects?per_page=10&page=1", "accounts/acc/pages/projects?per_page=10&page=2"]);
+    }
+}
