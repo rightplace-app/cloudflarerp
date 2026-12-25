@@ -1,0 +1,857 @@
+//! What an agent's call would change, told to the person before it runs.
+//!
+//! The methods that delete or change something at Cloudflare carry `approval: "ask"` in the
+//! manifests of this Applet and its members. RightPlace then asks [`check`] about a call of an
+//! agent, shows the person the answer, and runs the stored call once after their yes (SDK
+//! `API.md`, "Actions that need the person's yes"). The person's own work on the pages is never
+//! asked about: RightPlace does not call this then.
+//!
+//! The check only reads. It asks Cloudflare what is there now, so that the person sees names
+//! instead of ids, and so that a call approved for one state does not run in another (`state`).
+
+use crate::cf::{self, cf_api, Req};
+use crate::js;
+use rp_applet_guest::{Ctx, MethodError};
+use serde_json::{json, Map, Value};
+
+/// RightPlace shows at most 100 lines of 300 characters.
+const LINES: usize = 100;
+const LINE: usize = 270;
+const TITLE: usize = 190;
+/// RightPlace waits 20 seconds for the check. A read that takes longer counts as unread, so that the
+/// person sees this question and not the raw call.
+const ONE_READ_MS: u32 = 4_000;
+const ALL_READS_MS: f64 = 12_000.0;
+const LIVE: &str = "This can break live traffic.";
+const FOR_GOOD: &str = "This cannot be undone.";
+
+struct Ask {
+    /// What a lasting yes covers (an agent's hour, another Applet's standing yes): the same key only.
+    action: String,
+    /// The same in words.
+    label: String,
+    title: String,
+    items: Vec<String>,
+    /// Only for what cannot be taken back, stops or redirects something live, or changes who gets in:
+    /// RightPlace opens its window by itself for a request with a warning (owner, 2026-12-24).
+    warning: Option<String>,
+    /// What is there now.
+    seen: Value,
+    /// Set when "for one hour" may be offered: what the agent could then do without asking.
+    hour: Option<&'static str>,
+}
+
+/// Why no question is put to the person.
+enum No {
+    /// Nothing is deleted or changed by this call.
+    Run,
+    Refuse(String),
+}
+
+type Q<V = Ask> = Result<V, No>;
+
+fn refuse<V>(reason: impl Into<String>) -> Q<V> {
+    Err(No::Refuse(reason.into()))
+}
+
+/// What Cloudflare has now, or that it could not be read.
+enum Now {
+    Is(Value),
+    Unread,
+}
+
+impl Now {
+    fn value(&self) -> &Value {
+        match self {
+            Now::Is(value) => value,
+            Now::Unread => &Value::Null,
+        }
+    }
+    fn unread(&self) -> bool {
+        matches!(self, Now::Unread)
+    }
+    /// `value[key]`, or the id the call gave when nothing could be read.
+    fn name(&self, key: &str, id: &str) -> String {
+        self.value()[key].as_str().filter(|name| !name.is_empty()).unwrap_or(id).to_owned()
+    }
+}
+
+/// Nothing differs from what is there. Of what could not be read nobody can say that.
+fn something(items: &[String], now: &Now) -> Q<()> {
+    if items.is_empty() && !now.unread() { Err(No::Run) } else { Ok(()) }
+}
+
+struct Zone {
+    id: String,
+    /// `None` when it could not be read: then nothing can be said about names in it.
+    name: Option<String>,
+}
+
+impl Zone {
+    fn shown(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+struct Call<'a> {
+    ctx: &'a Ctx,
+    resource_id: &'a str,
+    params: &'a Value,
+    /// The connection and its selected account.
+    server: Value,
+    began: f64,
+}
+
+impl Call<'_> {
+    fn text(&self, key: &str) -> Q<&str> {
+        self.params[key].as_str().filter(|text| !text.is_empty()).map_or_else(|| refuse(format!("{key} is required")), Ok)
+    }
+
+    /// An id as Cloudflare gives it. Anything else could name something other than what is shown.
+    fn id(&self, key: &str) -> Q<&str> {
+        let id = self.text(key)?;
+        if id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return Ok(id);
+        }
+        refuse(format!("{key} is not an id of Cloudflare"))
+    }
+
+    fn account(&self) -> Q<&str> {
+        self.server["selectedAccountId"].as_str().filter(|id| !id.is_empty()).map_or_else(|| refuse("No Cloudflare account is selected."), Ok)
+    }
+
+    /// An account by the name the Applet knows it by, else by its id.
+    fn account_name(&self, id: &str) -> String {
+        let config = cf::get_resource_config(self.ctx, self.resource_id).unwrap_or_default();
+        let name = config["accounts"].as_array().into_iter().flatten().find(|one| one["id"] == id).and_then(|one| one["name"].as_str().map(str::to_owned));
+        name.unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Reads one thing. One that is not there cannot be changed, so nobody is asked about it.
+    fn read(&self, path: String, what: &str) -> Q<Now> {
+        match self.fetch(Req::get(path)) {
+            Ok(value) => Ok(Now::Is(value)),
+            Err(error) if error.cf_status == Some(404.0) => refuse(format!("There is no such {what}. Nothing was changed.")),
+            Err(_) => Ok(Now::Unread),
+        }
+    }
+
+    fn read_in_account(&self, path: &str, what: &str) -> Q<Now> {
+        self.read(format!("accounts/{}/{path}", self.account()?), what)
+    }
+
+    fn fetch(&self, req: Req) -> cf::T {
+        if crate::now() - self.began > ALL_READS_MS {
+            return Err(cf::Thrown::error("no time left"));
+        }
+        Ok(cf_api(self.ctx, self.resource_id, &Req { at_most: Some(ONE_READ_MS), ..req })?.unwrap_or(Value::Null))
+    }
+
+    fn zone(&self) -> Q<Zone> {
+        let id = self.id("zoneId")?.to_owned();
+        let name = self.read(format!("zones/{id}"), "zone")?.value()["name"].as_str().map(str::to_ascii_lowercase);
+        Ok(Zone { id, name })
+    }
+}
+
+// ── Texts ────────────────────────────────────────────────────────────
+
+fn plain(value: &Value) -> String {
+    match value {
+        Value::Null => "nothing".into(),
+        Value::String(text) if text.is_empty() => "nothing".into(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// `password`, `client_secret`, `api_token`; not `token_id` or `token_url`, which say what is meant.
+fn secret(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    ["password", "secret", "token", "private_key", "api_key", "access_key", "authorization"].iter().any(|word| key.ends_with(word))
+}
+
+/// The value with what nobody should read on a screen taken out.
+fn without_secrets(value: &Value) -> Value {
+    match value {
+        Value::Object(entries) => {
+            let is_secret_text = entries.get("type") == Some(&json!("secret_text"));
+            Value::Object(entries.iter().map(|(key, value)| {
+                let hide = (secret(key) && value.is_string()) || (is_secret_text && key == "text");
+                (key.clone(), if hide { json!("(not shown)") } else { without_secrets(value) })
+            }).collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(without_secrets).collect()),
+        other => other.clone(),
+    }
+}
+
+/// A long text in lines RightPlace does not cut. A line that goes on says so, and a wide gap is
+/// written out: otherwise the end of a comment could look like a line that counts.
+fn lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let (mut letters, mut gap) = (Vec::new(), 0);
+        for c in line.trim_end().chars().chain(['\0']) {
+            if c.is_whitespace() {
+                gap += 1;
+                continue;
+            }
+            if gap > 12 { letters.extend(format!(" [{gap} spaces] ").chars()) } else { letters.extend(std::iter::repeat_n(' ', gap)) }
+            gap = 0;
+            if c != '\0' {
+                letters.push(c);
+            }
+        }
+        let parts = letters.chunks(LINE).count();
+        out.extend(letters.chunks(LINE).enumerate().map(|(at, part)| {
+            format!("{}{}{}", if at > 0 { "… (same line) " } else { "" }, part.iter().collect::<String>(), if at + 1 < parts { " …" } else { "" })
+        }));
+    }
+    out
+}
+
+/// Characters that are not seen, or that turn the text around them: with them a line can read
+/// differently from what is sent. They are written out.
+fn visible(text: &str) -> String {
+    let hidden = |c: char| matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}');
+    text.chars().map(|c| if hidden(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect()
+}
+
+fn same(a: &Value, b: &Value) -> bool {
+    let empty = |value: &Value| value.is_null() || value == "";
+    a == b || (empty(a) && empty(b)) || matches!((a.as_f64(), b.as_f64()), (Some(a), Some(b)) if a == b)
+}
+
+/// Whether the entries that stay come in another order.
+fn moved(before: &[Value], after: &[Value]) -> bool {
+    let kept = |from: &[Value], other: &[Value]| from.iter().filter(|one| other.contains(one)).cloned().collect::<Vec<_>>();
+    kept(before, after) != kept(after, before)
+}
+
+/// One changed value, whole: on one line when it is short, an entry a line for lists.
+fn change(key: &str, old: &Value, new: &Value) -> Vec<String> {
+    if let (Some(before), Some(after)) = (old.as_array(), new.as_array()) {
+        let mut out: Vec<String> = Vec::new();
+        for (word, from, other) in [("removed", before, after), ("added", after, before)] {
+            out.extend(from.iter().filter(|one| !other.contains(one)).flat_map(|one| lines(&format!("{key}, {word}: {}", plain(&without_secrets(one))))));
+        }
+        if out.is_empty() || moved(before, after) {
+            out.push(format!("{key}: in another order or number"));
+        }
+        return out;
+    }
+    if secret(key) {
+        return vec![format!("{key}: replaced (not shown)")];
+    }
+    let (old, new) = (plain(&without_secrets(old)), plain(&without_secrets(new)));
+    if old.chars().count() + new.chars().count() + key.len() < LINE - 10 && !old.contains('\n') && !new.contains('\n') {
+        return vec![format!("{key}: {old} → {new}")];
+    }
+    [lines(&format!("{key}, now: {old}")), lines(&format!("{key}, new: {new}"))].concat()
+}
+
+/// A line or more for each given value that differs from what is there. Without knowing what is
+/// there, for every given value.
+fn changes(now: &Now, given: &Map<String, Value>) -> Vec<String> {
+    given.iter().flat_map(|(key, new)| {
+        let old = &now.value()[key.as_str()];
+        match (now.unread(), new.as_array()) {
+            (false, _) if same(old, new) => vec![],
+            (false, _) => change(key, old, new),
+            (true, _) if secret(key) => vec![format!("{key}: (not shown)")],
+            (true, Some(entries)) if entries.is_empty() => vec![format!("{key}: empty")],
+            (true, Some(entries)) => entries.iter().flat_map(|one| lines(&format!("{key}: {}", plain(&without_secrets(one))))).collect(),
+            (true, None) => lines(&format!("{key}: {}", plain(&without_secrets(new)))),
+        }
+    }).collect()
+}
+
+/// For a call that replaces the whole thing: what is there and was not given may be lost.
+fn left_out(now: &Now, given: &Map<String, Value>, cloudflares_own: &[&str]) -> Vec<String> {
+    let gone: Vec<String> = now.value().as_object().into_iter().flatten()
+        .filter(|(key, _)| !given.contains_key(*key) && !cloudflares_own.contains(&key.as_str()))
+        .filter(|(_, value)| !value.is_null() && *value != &json!("") && *value != &json!([]) && *value != &json!({}))
+        .map(|(key, value)| if value.is_boolean() { format!("{key} (now {})", if *value == json!(true) { "on" } else { "off" }) } else { key.clone() }).collect();
+    if gone.is_empty() { vec![] } else { lines(&format!("Not given, so Cloudflare may set it back: {}", gone.join(", "))) }
+}
+
+fn object(value: &Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+fn pick(params: &Value, keys: &[&str]) -> Map<String, Value> {
+    keys.iter().filter(|key| !params[**key].is_null()).map(|key| ((*key).to_owned(), params[*key].clone())).collect()
+}
+
+/// A question about deleting one thing. A lasting yes, which only another Applet can get here,
+/// is for this kind of thing.
+fn deletion(kind: &str, name: String, items: Vec<String>, warning: &str, now: &Now) -> Ask {
+    Ask { action: format!("delete {kind}"), label: format!("Delete any {kind}"), title: format!("Delete {kind} {name}"), items, warning: Some(warning.into()), seen: now.value().clone(), hour: None }
+}
+
+// ── DNS ──────────────────────────────────────────────────────────────
+
+const RECORD: &[&str] = &["type", "name", "content", "ttl", "proxied", "priority", "comment"];
+
+fn record_text(record: &Value) -> String {
+    let priority = record["priority"].as_i64().map(|p| format!(" (priority {p})")).unwrap_or_default();
+    format!("{} {} → {}{priority}{}", plain(&record["type"]), plain(&record["name"]), plain(&record["content"]), if record["proxied"] == true { ", proxied" } else { "" })
+}
+
+fn dns(zone: &Zone, title: String, items: Vec<String>, warning: Option<String>, seen: Value) -> Ask {
+    Ask {
+        action: format!("dns records {}", zone.id),
+        label: format!("Add and change every DNS record of {}", zone.shown()),
+        title, items, warning, seen,
+        hour: Some("For one hour it may then add and change every DNS record of this domain without asking. Deleting a record and handing a name to other name servers still ask."),
+    }
+}
+
+const DELEGATED: &str = "This name and everything below it is then answered by those name servers. The records of this domain at and below it stop working.";
+
+/// Name servers for a part of the domain take over everything in it. No hour for DNS changes covers that.
+fn name_servers(ask: Ask, zone: &Zone, effect: &str) -> Ask {
+    Ask {
+        action: format!("dns name servers {}", zone.id),
+        label: format!("Hand every name of {} to other name servers", zone.shown()),
+        warning: Some([ask.warning.as_deref().unwrap_or_default(), effect].join(" ").trim().to_owned()),
+        hour: None,
+        ..ask
+    }
+}
+
+fn is_ns(kind: &Value) -> bool {
+    kind.as_str().is_some_and(|kind| kind.trim().eq_ignore_ascii_case("NS"))
+}
+
+/// Names in other scripts have two spellings, and only one of them finds a record.
+fn one_spelling(name: &str) -> bool {
+    name.is_ascii() && !name.to_ascii_lowercase().contains("xn--")
+}
+
+/// `www` and `@` as Cloudflare keeps them: with the domain.
+fn full_name(name: &str, zone: &str) -> String {
+    let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    if name == "@" { zone.to_owned() } else if name == zone || name.ends_with(&format!(".{zone}")) { name } else { format!("{name}.{zone}") }
+}
+
+/// Whether a wildcard record answers this name: `*.example.com` also covers `a.b.example.com`.
+fn covers(record: &Value, name: &str) -> bool {
+    record["name"].as_str().and_then(|wildcard| wildcard.strip_prefix('*')).is_some_and(|parent| name.ends_with(&parent.to_ascii_lowercase()))
+}
+
+/// A new record takes nothing away only when nothing answers its name yet.
+fn create_record(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let given = call.text("name")?;
+    let new = |name: &str| {
+        let mut record = Value::Object(pick(call.params, RECORD));
+        record["name"] = json!(name);
+        lines(&format!("New: {}", record_text(&record)))
+    };
+    let delegates = is_ns(&call.params["type"]);
+    let finish = |ask: Ask| if delegates { name_servers(ask, &zone, DELEGATED) } else { ask };
+    let unsure = || Some(format!("{LIVE} What this name has now could not be read."));
+    let Some(domain) = zone.name.as_deref().filter(|domain| one_spelling(domain) && one_spelling(given)) else {
+        return Ok(finish(dns(&zone, format!("Add a DNS record {given}"), new(given), unsure(), Value::Null)));
+    };
+    let name = full_name(given, domain);
+    let records = |filter: &str, value: &str| -> cf::T<Vec<Value>> {
+        let query = vec![(filter.to_owned(), value.to_owned()), ("per_page".into(), "1000".into())];
+        let found = call.fetch(Req { query, ..Req::get(format!("zones/{}/dns_records", zone.id)) })?;
+        found.as_array().cloned().filter(|found| found.len() < 1000).ok_or_else(|| cf::Thrown::error("too many"))
+    };
+    let title = format!("Add a DNS record to {name}");
+    let there = |found: &[Value]| found.iter().flat_map(|record| lines(&format!("There now: {}", record_text(record)))).collect::<Vec<_>>();
+    let exact = records("name.exact", &name);
+    let others = if delegates { records("name.endswith", &format!(".{name}")) } else if name.starts_with('*') { Ok(vec![]) } else { records("name.startswith", "*.").map(|all| all.into_iter().filter(|record| covers(record, &name)).collect()) };
+    let (Ok(exact), Ok(others)) = (exact, others) else { return Ok(finish(dns(&zone, title, new(&name), unsure(), Value::Null))) };
+    let found = [exact.clone(), others.clone()].concat();
+    let everything = name.starts_with('*');
+    if found.is_empty() && !delegates && !everything {
+        return Err(No::Run);
+    }
+    // Beside records of another kind it takes nothing away: a TXT next to an address.
+    let kind = call.params["type"].as_str().unwrap_or_default().trim().to_ascii_uppercase();
+    let address = |kind: &str| matches!(kind, "A" | "AAAA" | "CNAME");
+    let joins = exact.iter().any(|record| record["type"].as_str().is_some_and(|there| (there == kind && kind != "TXT") || (address(there) && address(&kind)) || there == "CNAME" || there == "NS"));
+    // Another record beside it is no other state: several new ones may wait for the person together.
+    let competes = |record: &&Value| {
+        let there = record["type"].as_str().unwrap_or_default();
+        delegates || everything || matches!(there, "CNAME" | "NS") || (address(there) && address(&kind)) || others.contains(record)
+    };
+    let seen: Vec<&Value> = found.iter().filter(competes).collect();
+    let warning = if everything {
+        Some("Every name of this domain without a record of its own then gets this answer.".to_owned())
+    } else if delegates {
+        None
+    } else {
+        (joins || !others.is_empty()).then(|| format!("This name already answers. {LIVE}"))
+    };
+    Ok(finish(dns(&zone, title, [new(&name), there(&found)].concat(), warning, json!(seen))))
+}
+
+fn record_name(now: &Now, otherwise: String) -> String {
+    if now.unread() { otherwise } else { format!("{} {}", plain(&now.value()["type"]), plain(&now.value()["name"])) }
+}
+
+fn update_record(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let id = call.id("recordId")?;
+    let now = call.read(format!("zones/{}/dns_records/{id}", zone.id), "DNS record")?;
+    let mut given = pick(call.params, RECORD);
+    if let (Some(name), Some(domain)) = (call.params["name"].as_str(), zone.name.as_deref().filter(|domain| one_spelling(domain))) {
+        given.insert("name".into(), json!(full_name(name, domain)));
+    }
+    let items = changes(&now, &given);
+    something(&items, &now)?;
+    // How long an answer is kept, or a note, redirects nothing.
+    let small = !now.unread() && given.iter().all(|(key, new)| matches!(key.as_str(), "ttl" | "comment") || same(&now.value()[key.as_str()], new));
+    let ask = dns(&zone, format!("Change DNS record {}", record_name(&now, format!("{id} of {}", zone.shown()))), items, (!small).then(|| LIVE.to_owned()), now.value().clone());
+    let (was, becomes) = (is_ns(&now.value()["type"]), is_ns(&call.params["type"]));
+    Ok(match (now.unread(), was, becomes) {
+        _ if small => ask,
+        (true, _, _) => name_servers(ask, &zone, "What this record is now could not be read."),
+        (_, _, true) => name_servers(ask, &zone, DELEGATED),
+        (_, true, false) => name_servers(ask, &zone, "This name and everything below it is then no longer answered by the name servers it was given to."),
+        _ => ask,
+    })
+}
+
+fn delete_record(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let id = call.id("recordId")?;
+    let now = call.read(format!("zones/{}/dns_records/{id}", zone.id), "DNS record")?;
+    let items = if now.unread() { vec![] } else { lines(&record_text(now.value())) };
+    Ok(deletion("DNS record", record_name(&now, format!("{id} of {}", zone.shown())), items, LIVE, &now))
+}
+
+fn zone_setting(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let setting = call.id("settingId")?;
+    let now = call.read(format!("zones/{}/settings/{setting}", zone.id), "zone setting")?;
+    let items = changes(&now, &Map::from_iter([("value".to_owned(), call.params["value"].clone())]));
+    something(&items, &now)?;
+    Ok(Ask { action: format!("zone settings {}", zone.id), label: format!("Change every setting of {}", zone.shown()), title: format!("Change {setting} of {}", zone.shown()), items, warning: Some("This changes how the live site is served.".into()), seen: now.value()["value"].clone(), hour: None })
+}
+
+fn purge(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let files: Vec<String> = call.params["files"].as_array().into_iter().flatten().map(plain).collect();
+    let (title, items) = if files.is_empty() {
+        (format!("Purge the entire cache of {}", zone.shown()), vec!["Every file is fetched from your server again, which can slow it down for a while.".into()])
+    } else {
+        (format!("Purge {} from the cache of {}", count(files.len(), "file"), zone.shown()), files.iter().flat_map(|file| lines(file)).collect())
+    };
+    Ok(Ask { action: format!("purge {}", zone.id), label: format!("Purge the cache of {}", zone.shown()), title, items, warning: None, seen: Value::Null, hour: Some("For one hour it may then purge the cache of this domain as often as it likes.") })
+}
+
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+// ── Zero Trust Access ────────────────────────────────────────────────
+
+const ACCESS_OWN: &[&str] = &["id", "uid", "aud", "created_at", "updated_at"];
+
+fn access_app(call: &Call) -> Q<Now> {
+    call.read_in_account(&format!("access/apps/{}", call.id("appId")?), "Access application")
+}
+
+fn access_policy(call: &Call) -> Q<Now> {
+    let policy = call.read_in_account(&format!("access/apps/{}/policies/{}", call.id("appId")?, call.id("policyId")?), "Access policy")?;
+    if policy.value()["reusable"] == true {
+        return refuse("This policy is shared by several applications. Cloudflare does not change or delete it here.");
+    }
+    Ok(policy)
+}
+
+fn access(title: String, items: Vec<String>, warning: Option<&str>, seen: Value) -> Ask {
+    Ask { action: "access".into(), label: "Change who may reach every site behind Access".into(), title, items, warning: warning.map(str::to_owned), seen, hour: None }
+}
+
+fn only_the_name(items: &[String]) -> bool {
+    matches!(items, [one] if one.starts_with("name: "))
+}
+
+fn security(verb: &str, call: &Call) -> Q {
+    let app_name = |now: &Now, id: &str| match now.value()["domain"].as_str() {
+        Some(domain) => format!("{} ({domain})", now.name("name", id)),
+        None => now.name("name", id),
+    };
+    match verb {
+        "createAccessApp" => {
+            let app = object(&call.params["app"]);
+            let warning = match app.get("policies").and_then(Value::as_array) {
+                Some(policies) if !policies.is_empty() => "Only those its policies allow can then reach this address. A bypass policy opens it to everybody.",
+                _ => "Nobody can reach this address any more until a policy allows them.",
+            };
+            Ok(access(format!("Add an Access application for {}", plain(&call.params["app"]["domain"])), changes(&Now::Unread, &app), Some(warning), Value::Null))
+        }
+        "updateAccessApp" => {
+            let now = access_app(call)?;
+            let app = object(&call.params["app"]);
+            let items: Vec<String> = changes(&now, &app).into_iter().chain(left_out(&now, &app, ACCESS_OWN)).collect();
+            something(&items, &now)?;
+            Ok(access(format!("Change Access application {}", app_name(&now, call.id("appId")?)), items.clone(), (!only_the_name(&items)).then_some("This changes who may reach it."), now.value().clone()))
+        }
+        "deleteAccessApp" => {
+            let now = access_app(call)?;
+            let effect = match now.value()["type"].as_str() {
+                Some("self_hosted") => "This removes its protection: anybody who knows the address can then reach it.",
+                Some("saas") => "People can then no longer sign in to it through Cloudflare.",
+                _ => "What it protects or signs in to changes at once.",
+            };
+            Ok(deletion("Access application", app_name(&now, call.id("appId")?), vec![], effect, &now))
+        }
+        "createAccessPolicy" => {
+            let app = access_app(call)?;
+            let policy = object(&call.params["policy"]);
+            Ok(access(format!("Add policy {} to {}", plain(&call.params["policy"]["name"]), app_name(&app, call.id("appId")?)), changes(&Now::Unread, &policy), Some("This changes who may reach it."), app.value()["updated_at"].clone()))
+        }
+        "updateAccessPolicy" => {
+            let now = access_policy(call)?;
+            let items = changes(&now, &object(&call.params["policy"]));
+            something(&items, &now)?;
+            Ok(access(format!("Change Access policy {}", now.name("name", call.id("policyId")?)), items.clone(), (!only_the_name(&items)).then_some("This changes who may reach the application."), now.value().clone()))
+        }
+        _ => {
+            let now = access_policy(call)?;
+            let decision = now.value()["decision"].as_str().map(|decision| format!("Decision: {decision}"));
+            Ok(deletion("Access policy", now.name("name", call.id("policyId")?), decision.into_iter().collect(), "This changes who may reach the application.", &now))
+        }
+    }
+}
+
+// ── Storage ──────────────────────────────────────────────────────────
+
+fn storage(verb: &str, call: &Call) -> Q {
+    match verb {
+        "deleteBucket" => {
+            let name = call.text("name")?;
+            let now = call.read_in_account(&format!("r2/buckets/{}", js::encode_uri_component(name)), "R2 bucket")?;
+            Ok(deletion("R2 bucket", name.to_owned(), vec![], FOR_GOOD, &now))
+        }
+        "deleteObjects" => {
+            let bucket = call.text("bucket")?;
+            let keys: Vec<String> = call.params["keys"].as_array().into_iter().flatten().map(plain).collect();
+            Ok(Ask { action: format!("delete files {bucket}"), label: format!("Delete files from R2 bucket {bucket}"), title: format!("Delete {} from R2 bucket {bucket}", count(keys.len(), "file")), ..deletion("file", String::new(), keys.iter().flat_map(|key| lines(key)).collect(), FOR_GOOD, &Now::Unread) })
+        }
+        "deleteD1Database" => {
+            let id = call.id("databaseId")?;
+            let now = call.read_in_account(&format!("d1/database/{id}"), "D1 database")?;
+            let items = now.value()["file_size"].as_i64().map(|bytes| format!("Size: {} KB", bytes / 1024)).into_iter().collect();
+            // Its size changes with every write; the yes is for this database.
+            let seen = Now::Is(now.value()["name"].clone());
+            Ok(deletion("D1 database", now.name("name", id), items, "All its tables and rows are lost. This cannot be undone.", &seen))
+        }
+        "queryD1" => {
+            let sql = call.text("sql")?;
+            if crate::sql::only_reads(sql) {
+                return Err(No::Run);
+            }
+            let id = call.id("databaseId")?;
+            let now = call.read_in_account(&format!("d1/database/{id}"), "D1 database")?;
+            let mut items = lines(sql);
+            if let Some(values) = call.params["params"].as_array().filter(|values| !values.is_empty()) {
+                items.extend(lines(&format!("Values: {}", Value::Array(values.clone()))));
+            }
+            Ok(Ask {
+                action: format!("sql {id}"),
+                label: format!("Run any SQL on D1 database {}, also SQL that deletes", now.name("name", id)),
+                title: format!("Run SQL on D1 database {}", now.name("name", id)),
+                items,
+                warning: Some("This can change or delete the data in this database. It cannot be undone here.".into()),
+                seen: now.value()["name"].clone(),
+                // Nobody can say what the next statement would do.
+                hour: None,
+            })
+        }
+        "deleteKvNamespace" => {
+            let id = call.id("namespaceId")?;
+            let now = call.read_in_account(&format!("storage/kv/namespaces/{id}"), "KV namespace")?;
+            Ok(deletion("KV namespace", now.name("title", id), vec![], "All its keys are lost. This cannot be undone.", &now))
+        }
+        "putKvValue" | "deleteKvKey" => kv_key(verb, call),
+        "updateHyperdriveConfig" => {
+            let id = call.id("configId")?;
+            let now = call.read_in_account(&format!("hyperdrive/configs/{id}"), "Hyperdrive config")?;
+            let origin = if now.unread() { Now::Unread } else { Now::Is(now.value()["origin"].clone()) };
+            let (config, server) = (pick(call.params, &["name", "caching"]), object(&call.params["origin"]));
+            // The limits and certificates of a config stay when they are not given.
+            let items = [changes(&now, &config), changes(&origin, &server), left_out(&now, &config, &["origin", "id", "created_on", "modified_on", "mtls", "origin_connection_limit"]), left_out(&origin, &server, &[])].concat();
+            something(&items, &now)?;
+            let redirects = now.unread() || !changes(&origin, &server).is_empty() || !left_out(&origin, &server, &[]).is_empty();
+            Ok(Ask { action: "hyperdrive".into(), label: "Change every Hyperdrive config".into(), title: format!("Change Hyperdrive config {}", now.name("name", id)), items, warning: redirects.then(|| "Workers that use it reach their database through these settings.".into()), seen: now.value().clone(), hour: None })
+        }
+        _ => {
+            let id = call.id("configId")?;
+            let now = call.read_in_account(&format!("hyperdrive/configs/{id}"), "Hyperdrive config")?;
+            let host = now.value()["origin"]["host"].as_str().map(|host| format!("Database host: {host}"));
+            Ok(deletion("Hyperdrive config", now.name("name", id), host.into_iter().collect(), "Workers that use it lose their database.", &now))
+        }
+    }
+}
+
+fn kv_key(verb: &str, call: &Call) -> Q {
+    let (id, key) = (call.id("namespaceId")?, call.text("key")?);
+    let namespace = call.read_in_account(&format!("storage/kv/namespaces/{id}"), "KV namespace")?.name("title", id);
+    // Whether the key is there; `None` when that could not be read. (Its list is up to a minute late.)
+    let now = match call.fetch(Req::get(format!("accounts/{}/storage/kv/namespaces/{id}/metadata/{}", call.account()?, js::encode_uri_component(key)))) {
+        Ok(_) => Some(true),
+        // Not every 404: one can also mean that Cloudflare did not understand the address.
+        Err(error) if error.cf_status == Some(404.0) && error.message.to_ascii_lowercase().contains("key not found") => Some(false),
+        Err(_) => None,
+    };
+    let ask = |label: &str, title, items, warning: String, hour: Option<&'static str>| Ask { action: format!("{verb} {id}"), label: format!("{label} of KV namespace {namespace}"), title, items, warning: Some(warning), seen: json!(now), hour };
+    if verb == "deleteKvKey" {
+        return Ok(ask("Delete every key", format!("Delete key {key} from KV namespace {namespace}"), vec![], FOR_GOOD.into(), None));
+    }
+    if now == Some(false) {
+        return Err(No::Run); // a new key replaces nothing
+    }
+    let value = call.params["value"].as_str().unwrap_or_default();
+    let items = if value.is_empty() { vec!["New value: empty".into()] } else { [vec![format!("New value, {}:", count(value.chars().count(), "character"))], lines(value)].concat() };
+    let warning = if now.is_none() { "Whether the key has a value now could not be read. If it has, that value, its expiry and its metadata are lost." } else { "The value it has now, its expiry and its metadata are lost." };
+    Ok(ask("Replace every value", format!("Replace the value of {key} in KV namespace {namespace}"), items, warning.into(), Some("For one hour it may then replace every value of this namespace without asking.")))
+}
+
+// ── Tunnels ──────────────────────────────────────────────────────────
+
+fn rule_text(rule: &Value) -> String {
+    let rest: Map<String, Value> = object(rule).into_iter().filter(|(key, value)| !matches!(key.as_str(), "hostname" | "service" | "path") && value != &json!({})).collect();
+    let options = if rest.is_empty() { String::new() } else { format!(" with {}", Value::Object(rest)) };
+    let path = rule["path"].as_str().filter(|path| !path.is_empty()).map(|path| format!(" (path {path})")).unwrap_or_default();
+    format!("{}{path} → {}{options}", rule["hostname"].as_str().filter(|host| !host.is_empty()).unwrap_or("everything else"), plain(&rule["service"]))
+}
+
+fn tunnel(verb: &str, call: &Call) -> Q {
+    let id = call.id("tunnelId")?;
+    let tunnel = call.read_in_account(&format!("cfd_tunnel/{id}"), "tunnel")?;
+    let name = tunnel.name("name", id);
+    if verb == "deleteTunnel" {
+        if matches!(tunnel.value()["status"].as_str(), Some("healthy" | "degraded")) {
+            return refuse(format!("Tunnel {name} is in use. Cloudflare deletes a tunnel only when no connector is connected. Nothing was changed."));
+        }
+        // Its other fields change by themselves; the yes is for this tunnel.
+        return Ok(deletion("tunnel", name.clone(), vec![], "Its connectors can then no longer connect. This cannot be undone.", &Now::Is(json!(name))));
+    }
+    let read = call.read_in_account(&format!("cfd_tunnel/{id}/configurations"), "tunnel configuration")?;
+    let now = if read.unread() { Now::Unread } else { Now::Is(read.value()["config"].clone()) };
+    let new = object(&call.params["config"]);
+    // Compared as values: two different rules can read alike.
+    let rules = |config: &Value| config["ingress"].as_array().cloned().unwrap_or_default();
+    let (before, after) = (rules(now.value()), rules(&call.params["config"]));
+    let mut items: Vec<String> = before.iter().filter(|rule| !after.contains(rule)).flat_map(|rule| lines(&format!("Removed: {}", rule_text(rule)))).collect();
+    items.extend(after.iter().filter(|rule| !before.contains(rule)).flat_map(|rule| lines(&format!("{}: {}", if now.unread() { "Rule" } else { "Added" }, rule_text(rule)))));
+    // The first rule that fits is used, so a new or moved one can take another's names.
+    let last_kept = after.iter().rposition(|rule| before.contains(rule) && ["hostname", "path"].iter().any(|part| rule[*part].as_str().is_some_and(|text| !text.is_empty())));
+    let ahead = last_kept.is_some_and(|last| after[..last].iter().any(|rule| !before.contains(rule)));
+    if before != after && !now.unread() && (items.is_empty() || ahead || moved(&before, &after)) {
+        items.push("The first rule that fits is used. All rules in their new order:".into());
+        items.extend(after.iter().enumerate().flat_map(|(at, rule)| lines(&format!("{}. {}", at + 1, rule_text(rule)))));
+    }
+    let others: Map<String, Value> = new.clone().into_iter().filter(|(key, _)| key != "ingress").collect();
+    items.extend(changes(&now, &others));
+    // Cloudflare sets `warp-routing` itself, from the routes of the tunnel.
+    items.extend(left_out(&now, &new, &["warp-routing"]));
+    if now.unread() && after.is_empty() {
+        items.push("No rules: the tunnel then serves nothing".into());
+    }
+    something(&items, &now)?;
+    Ok(Ask { action: format!("tunnel {id}"), label: format!("Change all rules of tunnel {name}"), title: format!("Change the rules of tunnel {name}"), items, warning: Some("What the tunnel serves can go offline.".into()), seen: now.value().clone(), hour: None })
+}
+
+// ── Workers ──────────────────────────────────────────────────────────
+
+fn worker(verb: &str, call: &Call) -> Q {
+    if verb == "deleteQueue" {
+        let id = call.id("queueId")?;
+        let now = call.read_in_account(&format!("queues/{id}"), "queue")?;
+        let name = now.name("queue_name", id);
+        return Ok(deletion("queue", name.clone(), vec![], "Messages that wait in it are lost. This cannot be undone.", &Now::Is(json!(name))));
+    }
+    let (script, name) = (call.text("scriptName")?, call.text("name")?);
+    let secrets = call.read_in_account(&format!("workers/scripts/{}/secrets", js::encode_uri_component(script)), "Worker")?;
+    let there = secrets.value().as_array().map(|all| all.iter().any(|one| one["name"] == name));
+    let seen = Now::Is(json!(there));
+    if verb == "deleteWorkerSecret" {
+        if there == Some(false) {
+            return refuse(format!("Worker {script} has no secret {name}. Nothing was changed."));
+        }
+        return Ok(deletion("secret", format!("{name} of Worker {script}"), vec![], "The Worker stops working if it needs it. The value cannot be read back.", &seen));
+    }
+    let (title, warning) = match there {
+        Some(false) => (format!("Add secret {name} to Worker {script}"), None),
+        _ => (format!("Replace secret {name} of Worker {script}"), Some("The value it has now is lost, and the live Worker gets the new one at once.".to_owned())),
+    };
+    Ok(Ask { action: format!("worker secret {script}"), label: format!("Set every secret of Worker {script}"), title, items: vec!["The new value is not shown here.".into()], warning, seen: seen.value().clone(), hour: None })
+}
+
+// ── Any request ──────────────────────────────────────────────────────
+
+fn api_request(call: &Call) -> Q {
+    let method = call.params["method"].as_str().unwrap_or("GET");
+    if method == "GET" {
+        return Err(No::Run);
+    }
+    let path = call.text("path")?.trim_start_matches('/');
+    if !crate::plain_path(path) {
+        return refuse(crate::ODD_PATH);
+    }
+    let path = if call.params["accountScoped"] == true { format!("accounts/{}/{path}", call.account()?) } else { path.to_owned() };
+    let mut items = lines(&format!("{method} {path}"));
+    if let Some(query) = call.params["query"].as_object().filter(|query| !query.is_empty()) {
+        items.extend(lines(&format!("Query: {}", without_secrets(&Value::Object(query.clone())))));
+    }
+    if !call.params["body"].is_null() {
+        items.push("Sends:".into());
+        items.extend(lines(&serde_json::to_string_pretty(&without_secrets(&call.params["body"])).unwrap_or_default()));
+    }
+    Ok(Ask { action: "api".into(), label: "Send any request to Cloudflare, also one that deletes".into(), title: format!("Cloudflare API: {method} {path}"), items, warning: Some("This can change or delete anything the connection may reach. Approve it only if you know what it does.".into()), seen: Value::Null, hour: None })
+}
+
+fn set_account(call: &Call) -> Q {
+    let id = call.id("accountId")?;
+    let now = call.server["selectedAccountId"].as_str().unwrap_or_default();
+    if now.is_empty() || now == id {
+        return Err(No::Run);
+    }
+    Ok(Ask {
+        action: "account".into(), label: "Switch the Cloudflare account".into(), title: format!("Switch to Cloudflare account {}", call.account_name(id)),
+        items: vec![format!("Now: {}", call.account_name(now)), "This Applet and every agent then see and work in the other account.".into()], warning: None, seen: Value::Null, hour: None,
+    })
+}
+
+// ── The check ────────────────────────────────────────────────────────
+
+fn question(call: &Call, method: &str) -> Q {
+    let (applet, verb) = method.split_once('.').unwrap_or_default();
+    match (applet.trim_start_matches("@rightplace/cloudflare-"), verb) {
+        ("core", "apiRequest") => api_request(call),
+        ("core", "setAccount") => set_account(call),
+        ("dns", "createDnsRecord") => create_record(call),
+        ("dns", "updateDnsRecord") => update_record(call),
+        ("dns", "deleteDnsRecord") => delete_record(call),
+        ("dns", "updateZoneSetting") => zone_setting(call),
+        ("dns", "purgeCache") => purge(call),
+        ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),
+        ("storage", "deleteBucket" | "deleteObjects" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
+        ("tunnels", "updateTunnelConfig" | "deleteTunnel") => tunnel(verb, call),
+        ("workers", "putWorkerSecret" | "deleteWorkerSecret" | "deleteQueue") => worker(verb, call),
+        // A marked method that is not here is a mistake of ours: it must not run unseen.
+        _ => refuse("RightPlace does not know what this would do, so it does not run."),
+    }
+}
+
+/// `{method, params, caller: {kind}}`, and `ended` once an approved call is over. An agent is asked
+/// about each call. Another Applet that works for the person is asked about once for each `action`,
+/// and only where there is something to warn of.
+pub fn check(ctx: &Ctx, params: Value) -> Result<Value, MethodError> {
+    if !params["ended"].is_null() {
+        return Ok(ended(&params["ended"]));
+    }
+    let (given, method) = (&params["params"], params["method"].as_str().unwrap_or_default());
+    let refused = |reason: &str| Ok(json!({ "answer": "refuse", "reason": reason }));
+    let Some(resource_id) = given["resourceId"].as_str().filter(|id| !id.is_empty()) else { return refused("resourceId is required") };
+    // RightPlace shows the person the name of the Resource the call belongs to.
+    if ctx.resource_id.as_deref().is_some_and(|selected| selected != resource_id) {
+        return refused("resourceId names another Resource than the one this call belongs to.");
+    }
+    let connection = || cf::op(ctx, "cloudServers.connection", json!({ "resourceId": resource_id }));
+    let server = connection()?;
+    if server.is_null() {
+        return refused("This Applet has no Cloudflare connection.");
+    }
+    let call = Call { ctx, resource_id, params: given, server, began: crate::now() };
+    let ask = match question(&call, method) {
+        Err(No::Run) => return Ok(json!({ "answer": "run" })),
+        Err(No::Refuse(reason)) => return refused(&reason),
+        Ok(ask) => ask,
+    };
+    let for_an_applet = params["caller"]["kind"] == "applet";
+    if for_an_applet && ask.warning.is_none() {
+        return Ok(json!({ "answer": "run" }));
+    }
+    // A domain, or an address written out, says itself which account it is in.
+    let selected = !method.starts_with("@rightplace/cloudflare-dns.") && (!method.ends_with(".apiRequest") || given["accountScoped"] == true);
+    let which = |server: &Value| format!("{}/{}", plain(&server["id"]), if selected { plain(&server["selectedAccountId"]) } else { String::new() });
+    let account = if selected && !method.ends_with(".setAccount") { call.server["selectedAccountId"].as_str().map(|id| call.account_name(id)) } else { None };
+    // The method reads the account again: it must still be the one the question is about.
+    if which(&connection()?) != which(&call.server) {
+        return refused("The Cloudflare account was switched in the meantime. Nothing was changed.");
+    }
+    Ok(asked(ask, account, &which(&call.server), for_an_applet))
+}
+
+fn asked(ask: Ask, account: Option<String>, which: &str, for_an_applet: bool) -> Value {
+    let place = account.map(|name| format!(" in Cloudflare account {name}")).unwrap_or_default();
+    let whole = format!("{}{place}", ask.title);
+    let (mut title, label) = (visible(&whole), visible(&ask.label));
+    let mut items = ask.items;
+    if title.chars().count() > TITLE {
+        items.splice(0..0, lines(&whole));
+        title = format!("{}…", title.chars().take(TITLE - 1).collect::<String>());
+    }
+    let mut notes = Vec::new();
+    // Before the yes RightPlace shows nothing of what a lasting one covers.
+    if for_an_applet {
+        notes.push(format!("If you approve, this Applet may do this from now on without asking: {label}{}.", visible(&place)));
+    }
+    if visible(&whole) != whole || items.iter().any(|item| visible(item) != *item) {
+        notes.push("This text contains characters that cannot be seen or that change the reading direction. They are written out as \\u{…}.".into());
+    }
+    let mut shown: Vec<String> = items.iter().map(|item| visible(item)).flat_map(|item| if item.chars().count() <= 300 { vec![item] } else { lines(&item) }).collect();
+    let total = shown.len();
+    if total > LINES {
+        shown.truncate(LINES - 1);
+        shown.push(format!("… and {} more lines that do not fit here", total - (LINES - 1)));
+        notes.push("This is too long to be shown whole.".into());
+    }
+    notes.extend(ask.warning);
+    let mut answer = json!({
+        "answer": "ask", "actionLabel": label, "title": title, "items": shown, "itemCount": shown.len(),
+        // Another connection or account is another action and another state: the yes was not for that.
+        "action": format!("{} @{which}", ask.action), "state": json!([which, ask.seen]).to_string(),
+    });
+    if !notes.is_empty() {
+        answer["warning"] = json!(notes.join(" "));
+    }
+    if let Some(note) = ask.hour {
+        answer["hour"] = json!(true);
+        answer["hourNote"] = json!(note);
+    }
+    answer
+}
+
+/// Whether an approved call did what it said. Only the cases RightPlace cannot see itself.
+fn ended(ended: &Value) -> Value {
+    // The request left, and no answer of Cloudflare came back.
+    let lost = |message: &Value| {
+        let message = message.as_str().unwrap_or_default();
+        ["outcome may be unknown", "HTTP transport failed", "HTTP request failed", "Failed to read response body", "(502)", "(504)", "(520)", "(521)", "(522)", "(523)", "(524)"].iter().any(|sign| message.contains(sign))
+    };
+    let unknown = |note: &str| json!({ "answer": "unknown", "note": note });
+    let unanswered = || unknown("Cloudflare did not answer. Look there before it is tried again.");
+    let failed: Vec<&Value> = ended["answer"]["failed"].as_array().into_iter().flatten().collect();
+    if failed.iter().any(|one| lost(&one["message"])) {
+        return unanswered();
+    }
+    if !failed.is_empty() {
+        let names = failed.iter().map(|one| visible(&plain(&one["key"]))).collect::<Vec<_>>().join(", ");
+        return json!({ "answer": "failed", "note": format!("{} not deleted: {names}", count(failed.len(), "file")).chars().take(LINE).collect::<String>() });
+    }
+    let error = &ended["error"];
+    if lost(&error["message"]) || error["details"]["transport"]["outcome"] == "unknown" {
+        return unanswered();
+    }
+    // RightPlace writes words of its own in front.
+    let statement = error["message"].as_str().and_then(|message| message.split_once("D1 statement ")?.1.split(' ').next()?.parse::<usize>().ok());
+    if statement.is_some_and(|n| n > 1) {
+        return unknown("One statement failed; those before it may have run.");
+    }
+    json!({ "answer": "run" })
+}

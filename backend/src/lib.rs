@@ -14,8 +14,12 @@
 //!
 //! Settings owns authorization. This module consumes its selected connection.
 
+mod approval;
 mod cf;
 mod js;
+mod sql;
+#[cfg(test)]
+mod approval_tests;
 
 use cf::{cf_api, cfg_get, get_resource_config, mark_status, set_config, Req, Thrown, T};
 use rp_applet_guest::{Ctx, MethodError};
@@ -35,6 +39,7 @@ rp_applet_guest::methods! {
     setAccount => set_account,
     scanCapabilities => scan_capabilities_method,
     apiRequest => api_request,
+    checkApproval => check_approval,
 }
 
 type R = Result<Value, MethodError>;
@@ -413,7 +418,21 @@ fn scan_capabilities_method(ctx: &Ctx, params: Value) -> R {
     Ok(json!({ "capabilities": capabilities, "scannedAt": scanned_at }))
 }
 
+fn check_approval(ctx: &Ctx, params: Value) -> R {
+    approval::check(ctx, params)
+}
+
 const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+const ODD_PATH: &str = "The path contains '..', '#', a backslash or a control character. Cloudflare would get another address than the one written.";
+
+/// Whether the address that is sent is the one that is written: `zones/z1/x/..` and `zones/z1#/x`
+/// both arrive as `zones/z1`.
+fn plain_path(path: &str) -> bool {
+    let odd = path.chars().any(|c| c.is_control() || matches!(c, '#' | '\\'));
+    let climbs = path.split(['?']).next().unwrap_or_default().split('/').any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").trim(), "." | ".."));
+    !odd && !climbs
+}
 
 fn api_request(ctx: &Ctx, params: Value) -> R {
     let p = parse(
@@ -439,6 +458,9 @@ fn api_request(ctx: &Ctx, params: Value) -> R {
             "cloudflare-core.apiRequest: path must be relative to client/v4/ (e.g. 'zones'), not an absolute URL",
         ));
     }
+    if !plain_path(&path) {
+        return Err(MethodError::new(format!("cloudflare-core.apiRequest: {ODD_PATH}")));
+    }
     if p.get("accountScoped") == Some(&json!(true)) {
         let server = assignment(ctx, resource_id)?;
         let acc = server.get("selectedAccountId");
@@ -457,7 +479,7 @@ fn api_request(ctx: &Ctx, params: Value) -> R {
             .collect(),
         _ => Vec::new(),
     };
-    let req = Req { method: method.clone(), path: path.clone(), query, body: p.get("body").cloned() };
+    let req = Req { method: method.clone(), path: path.clone(), query, body: p.get("body").cloned(), at_most: None };
     let result = cf_api(ctx, resource_id, &req)?;
     if let Some(m) = p.get("method").and_then(Value::as_str) {
         if m != "GET" {

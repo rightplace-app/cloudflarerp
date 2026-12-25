@@ -206,8 +206,9 @@
       "name": "@rightplace/cloudflare-tunnels.deleteTunnel",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a tunnel by id.",
+      "description": "Delete a tunnel by id. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -264,8 +265,9 @@
       "name": "@rightplace/cloudflare-tunnels.updateTunnelConfig",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Update a tunnel's config: { tunnelId, config }. config.ingress MUST end with a catch-all rule ({ service } with no hostname).",
+      "description": "Update a tunnel's config: { tunnelId, config }. config.ingress MUST end with a catch-all rule ({ service } with no hostname). An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

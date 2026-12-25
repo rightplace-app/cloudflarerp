@@ -27,7 +27,7 @@
   "color": "#f6821f",
   "category": "Infrastructure",
   "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
-  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource.",
+  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
   "maturity": "beta",
   "resourceTypes": [
     "cloudflare"
@@ -276,8 +276,9 @@
       "name": "@rightplace/cloudflare-core.setAccount",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Set the default Cloudflare account used for account-scoped endpoints.",
+      "description": "Set the default Cloudflare account used for account-scoped endpoints. Switching to another account waits for the person's yes when an agent asks.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -359,8 +360,9 @@
       "name": "@rightplace/cloudflare-core.apiRequest",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Generic Cloudflare v4 API escape hatch: { method, path, query?, body?, accountScoped? }. Path is relative to client/v4/.",
+      "description": "Generic Cloudflare v4 API escape hatch: { method, path, query?, body?, accountScoped? }. Path is relative to client/v4/. An agent's request other than GET waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -406,6 +408,64 @@
       "tags": [
         "safety:write",
         "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.checkApproval",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "approval": "check",
+      "defaultEnabled": true,
+      "description": "What a call of an agent would delete or change, for RightPlace to ask the person about. It only reads.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "caller": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "ended": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "method",
+          "params"
+        ],
+        "additionalProperties": true
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "enum": [
+              "run",
+              "refuse",
+              "ask",
+              "failed",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "additionalProperties": true
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
       ]
     }
   ],

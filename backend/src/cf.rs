@@ -133,11 +133,13 @@ pub struct Req {
     /// The `query` entries whose value is not `undefined`, as `String(value)`.
     pub query: Vec<(String, String)>,
     pub body: Option<Value>,
+    /// For a read that must not keep anybody waiting: its limit in milliseconds, and no second try.
+    pub at_most: Option<u32>,
 }
 
 impl Req {
     pub fn get(path: impl Into<String>) -> Self {
-        Self { method: "GET".into(), path: path.into(), query: Vec::new(), body: None }
+        Self { method: "GET".into(), path: path.into(), query: Vec::new(), body: None, at_most: None }
     }
     pub fn per_page(mut self, n: u32) -> Self {
         self.query.push(("per_page".into(), n.to_string()));
@@ -162,6 +164,9 @@ fn send(ctx: &Ctx, resource_id: &str, req: &Req) -> T {
     if let Some(body) = &req.body {
         fields.insert("body".into(), json!(js::stringify(body)));
         fields.insert("headers".into(), json!({ "Content-Type": "application/json" }));
+    }
+    if let Some(ms) = req.at_most {
+        fields.insert("timeout".into(), json!(ms));
     }
     op(ctx, "http.requestAuthed", with_identity(fields))
 }
@@ -203,7 +208,7 @@ fn wait(ms: f64) {
 pub fn cf_api(ctx: &Ctx, resource_id: &str, req: &Req) -> T<Option<Value>> {
     let mut res = send(ctx, resource_id, req)?;
     let status_429 = |res: &Value| js::prop(Some(res), "status").and_then(Value::as_f64) == Some(429.0);
-    if status_429(&res) {
+    if status_429(&res) && req.at_most.is_none() {
         let headers = js::prop_strict(Some(&res), "headers")?;
         let header = |name: &str| match js::prop_strict(headers, name) {
             Ok(Some(v)) if !v.is_null() => Ok(Some(v.clone())),

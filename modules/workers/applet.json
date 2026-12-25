@@ -215,8 +215,9 @@
       "name": "@rightplace/cloudflare-workers.putWorkerSecret",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Set a Worker secret: { scriptName, name, text }. The value is write-only — Cloudflare never returns secret values.",
+      "description": "Set a Worker secret: { scriptName, name, text }. The value is write-only — Cloudflare never returns secret values. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -252,8 +253,9 @@
       "name": "@rightplace/cloudflare-workers.deleteWorkerSecret",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a Worker secret: { scriptName, name }.",
+      "description": "Delete a Worker secret: { scriptName, name }. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -428,8 +430,9 @@
       "name": "@rightplace/cloudflare-workers.deleteQueue",
       "category": "content",
       "permission": "cloudflare:write",
+      "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a Queue by id.",
+      "description": "Delete a Queue by id. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
