@@ -53,6 +53,7 @@ export interface CfDnsRecord {
   ttl: number; // 1 = automatic
   priority?: number;
   comment?: string | null;
+  modified_on?: string;
 }
 
 export interface CfWorkerScript {

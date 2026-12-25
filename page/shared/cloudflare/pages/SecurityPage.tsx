@@ -1,368 +1,342 @@
-// Zero Trust Access: Applications (+ policies) | Service Tokens.
+// Zero Trust Access: Applications (and the policies of one) | Service Tokens.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import { Button, Input, Label, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@rightplace/ui";
-import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
-import { CfTable } from "../../cloudflare/components/CfTable.js";
+import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@rightplace/ui";
+import { AppWindow, KeyRound, ListTree, ShieldCheck } from "lucide-react";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
-import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
+import { CfDetails, CfFacts, CfField, CfForm, CfSection, DeleteButton, EditButton } from "../../cloudflare/components/CfDrawer.js";
+import { CfCrumb, CfError, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
+import { dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
+import { useCfList } from "../../cloudflare/components/useCfData.js";
 import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
 import type { CfAccessApp, CfAccessPolicy, CfServiceToken } from "../../cloudflare/lib/types.js";
 
 const S = "@rightplace/cloudflare-security";
+const BEM = "comp-cloudflare-security";
 
 type Section = "apps" | "tokens";
+const SECTIONS = [
+  { id: "apps", label: "Applications" },
+  { id: "tokens", label: "Service Tokens" },
+] as const;
+
+const TOKEN_COLUMNS = [
+  textColumn<CfServiceToken>("name", "Name", (t) => t.name, { width: 240, minWidth: 140 }),
+  textColumn<CfServiceToken>("client", "Client ID", (t) => t.client_id, { width: 320 }),
+  dateColumn<CfServiceToken>("expires", "Expires", (t) => t.expires_at),
+];
 
 export default function SecurityPage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
-  const { busy, error, runAction } = useAsyncAction();
+  const { busy, error, setError, runAction } = useAsyncAction();
+  const clearError = useCallback(() => setError(null), [setError]);
+  const { draft, discardModal } = useDraftGuard();
   const [section, setSection] = useState<Section>("apps");
+  const [opened, setOpened] = useState<CfAccessApp | null>(null);
 
-  const [apps, setApps] = useState<CfAccessApp[]>([]);
-  const [tokens, setTokens] = useState<CfServiceToken[]>([]);
-  const [app, setApp] = useState<CfAccessApp | null>(null);
-  const [policies, setPolicies] = useState<CfAccessPolicy[]>([]);
+  const loadApps = useMemo(() => (section === "apps" ? () => call<CfAccessApp[]>(`${S}.listAccessApps`) : null), [call, section]);
+  const loadTokens = useMemo(() => (section === "tokens" ? () => call<CfServiceToken[]>(`${S}.listServiceTokens`) : null), [call, section]);
+  const appId = opened?.id;
+  const loadPolicies = useMemo(
+    () => (appId ? () => call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId }) : null),
+    [call, appId],
+  );
+  const apps = useCfList(ctx, loadApps, !opened);
+  const tokens = useCfList(ctx, loadTokens);
+  const policies = useCfList(ctx, loadPolicies);
+  const app = opened && (apps.rows.find((a) => a.id === opened.id) ?? opened);
 
-  const [appModal, setAppModal] = useState(false);
-  const [policyModal, setPolicyModal] = useState<{ open: boolean; policy?: CfAccessPolicy }>({ open: false });
-  const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
-
-  const load = useCallback(
-    (s: Section) =>
-      runAction(async () => {
-        if (s === "apps") setApps(await call<CfAccessApp[]>(`${S}.listAccessApps`));
-        if (s === "tokens") setTokens(await call<CfServiceToken[]>(`${S}.listServiceTokens`));
-      }),
-    [call, runAction],
+  const appColumns = useMemo(
+    () => [
+      textColumn<CfAccessApp>("name", "Application", (a) => a.name, { width: 260, minWidth: 160 }),
+      textColumn<CfAccessApp>("domain", "Domain", (a) => a.domain, { width: 280 }),
+      pickColumn("type", "Type", apps.rows, (a) => a.type),
+      pickColumn("session", "Session", apps.rows, (a) => a.session_duration),
+    ],
+    [apps.rows],
+  );
+  const policyColumns = useMemo(
+    () => [
+      textColumn<CfAccessPolicy>("name", "Policy", (p) => p.name, { width: 280, minWidth: 160 }),
+      pickColumn("decision", "Decision", policies.rows, (p) => p.decision),
+      numberColumn<CfAccessPolicy>("precedence", "Precedence", (p) => p.precedence),
+    ],
+    [policies.rows],
   );
 
-  useEffect(() => {
-    void load(section);
-  }, [load, section]);
-
-  // The app opened last. Policies of another app are never shown under it.
-  const openedApp = useRef("");
-
-  const openApp = (a: CfAccessApp) =>
-    runAction(async () => {
-      openedApp.current = a.id;
-      setApp(a);
-      setPolicies([]);
-      const listed = await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId: a.id });
-      if (openedApp.current === a.id) setPolicies(listed ?? []);
-    });
-
-  const reloadPolicies = (appId: string) =>
-    runAction(async () => {
-      const listed = await call<CfAccessPolicy[]>(`${S}.listAccessPolicies`, { appId });
-      if (openedApp.current === appId) setPolicies(listed ?? []);
-    });
+  const go = (move: () => void) => draft.guard(() => { clearError(); move(); });
+  const listed = app ? policies : section === "apps" ? apps : tokens;
 
   return (
-    <div className="comp-cloudflare-security flex h-full flex-col overflow-hidden">
-      <div
-        className="comp-cloudflare-security__toolbar flex items-center gap-1 border-b px-3"
-        style={{ height: "var(--toolbar-height)" }}
-      >
-        {(["apps", "tokens"] as Section[]).map((s) => (
-          <button
-            key={s}
-            className={`comp-cloudflare-security__section-tab rounded px-2 py-1 ${section === s ? "bg-muted font-medium" : "opacity-70"}`}
-            onClick={() => {
-              setSection(s);
-              setApp(null);
-            }}
-          >
-            {s === "apps" ? "Applications" : "Service Tokens"}
-          </button>
-        ))}
-        <div className="flex-1" />
-        {section === "apps" && !app && (
-          <Button size="sm" onClick={() => setAppModal(true)} disabled={busy}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> New app
-          </Button>
+    <div className={`${BEM} flex h-full flex-col overflow-hidden bg-background`}>
+      <CfPageBar bem={BEM}>
+        {app ? (
+          <CfCrumb bem={BEM} back="Applications" title={app.name} note={app.domain} onBack={() => go(() => setOpened(null))} />
+        ) : (
+          <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
-        <Button variant="ghost" size="sm" onClick={() => void load(section)} disabled={busy}>
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      </CfPageBar>
+      <CfError>{error ?? listed.error}</CfError>
 
-      {error && <p className="mx-3 mt-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
-
-      <div className="comp-cloudflare-security__content min-h-0 flex-1 overflow-auto">
+      <div className={`${BEM}__content min-h-0 flex-1`}>
         <CapabilityGate ctx={ctx} area="access" label="Zero Trust Access">
           {section === "apps" && !app && (
-            <CfTable<CfAccessApp>
-              bem="comp-cloudflare-security__apps"
+            <CfRecordsView<CfAccessApp>
+              ctx={ctx}
+              bem={`${BEM}__apps`}
               rpType="cloudflare.access-app"
               resourceId={resourceId}
-              rows={apps}
-              rowId={(a) => a.id}
+              storageKey="table:access-apps"
+              viewLabel="All applications"
+              icon={AppWindow}
+              list={apps}
+              rowKey="id"
               rowLabel={(a) => a.name}
-              onRowClick={openApp}
+              columns={appColumns}
               emptyText="No Access applications."
-              columns={[
-                { key: "name", label: "Application", render: (a) => <span className="font-medium">{a.name}</span> },
-                { key: "domain", label: "Domain", render: (a) => a.domain },
-                { key: "type", label: "Type", render: (a) => a.type ?? "" },
-                { key: "session", label: "Session", render: (a) => a.session_duration ?? "" },
-              ]}
-              actions={(a) => (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      title: "Delete Access app",
-                      message: `Delete ${a.name}? This removes its protection.`,
-                      run: async () => {
-                        await call(`${S}.deleteAccessApp`, { appId: a.id });
-                        await load("apps");
-                      },
-                    })
-                  }
-                >
-                  Delete
-                </Button>
+              busy={busy}
+              runAction={runAction}
+              draft={draft}
+              clearError={clearError}
+              onRefresh={() => void apps.reload()}
+              child={{ label: "Policies", open: (a) => go(() => setOpened(a)) }}
+              add={{
+                label: "New app",
+                title: "New Access application",
+                render: (done) => (
+                  <AppForm
+                    draft={draft}
+                    onDone={done}
+                    onSubmit={async (name, domain) => {
+                      await call(`${S}.createAccessApp`, { app: { name, domain } });
+                      await apps.reload();
+                    }}
+                  />
+                ),
+              }}
+              remove={(a) => ({
+                title: "Delete Access app",
+                message: `Delete ${a.name}? This removes its protection.`,
+                run: async () => {
+                  await call(`${S}.deleteAccessApp`, { appId: a.id });
+                  await apps.reload();
+                },
+              })}
+              renderDetail={(a, { askRemove }) => (
+                <CfDetails>
+                  <CfSection>
+                    <Button size="sm" className={`${BEM}__open-policies gap-1.5`} onClick={() => go(() => setOpened(a))}>
+                      <ListTree size={14} /> Policies
+                    </Button>
+                  </CfSection>
+                  <CfSection title="Application" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
+                    <CfFacts
+                      facts={[
+                        ["Domain", a.domain],
+                        ["Type", a.type],
+                        ["Session", a.session_duration],
+                        ["Created", formatDate(a.created_at)],
+                        ["App ID", a.id],
+                      ]}
+                    />
+                  </CfSection>
+                </CfDetails>
               )}
             />
           )}
 
           {section === "apps" && app && (
-            <div className="flex flex-col gap-2 p-3">
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setApp(null)}>
-                  <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Applications
-                </Button>
-                <span className="font-medium">{app.name}</span>
-                <span className="opacity-70">{app.domain}</span>
-                <div className="flex-1" />
-                <Button size="sm" onClick={() => setPolicyModal({ open: true })} disabled={busy}>
-                  <Plus className="mr-1 h-3.5 w-3.5" /> New policy
-                </Button>
-              </div>
-              <CfTable<CfAccessPolicy>
-                bem="comp-cloudflare-security__policies"
-                rpType="cloudflare.access-policy"
-                resourceId={resourceId}
-                rows={policies}
-                rowId={(p) => p.id}
-                rowLabel={(p) => p.name}
-                onRowClick={(p) => setPolicyModal({ open: true, policy: p })}
-                emptyText="No policies."
-                columns={[
-                  { key: "name", label: "Policy", render: (p) => <span className="font-medium">{p.name}</span> },
-                  { key: "decision", label: "Decision", render: (p) => p.decision },
-                  { key: "precedence", label: "Precedence", render: (p) => p.precedence ?? "" },
-                ]}
-                actions={(p) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      setConfirm({
-                        title: "Delete policy",
-                        message: `Delete policy ${p.name}?`,
-                        run: async () => {
-                          await call(`${S}.deleteAccessPolicy`, { appId: app.id, policyId: p.id });
-                          await reloadPolicies(app.id);
-                        },
-                      })
-                    }
-                  >
-                    Delete
-                  </Button>
-                )}
-              />
-            </div>
+            <CfRecordsView<CfAccessPolicy>
+              ctx={ctx}
+              bem={`${BEM}__policies`}
+              rpType="cloudflare.access-policy"
+              resourceId={resourceId}
+              storageKey={`table:policies:${app.id}`}
+              viewLabel="All policies"
+              icon={ShieldCheck}
+              list={policies}
+              rowKey="id"
+              rowLabel={(p) => p.name}
+              columns={policyColumns}
+              emptyText="No policies."
+              busy={busy}
+              runAction={runAction}
+              draft={draft}
+              clearError={clearError}
+              onRefresh={() => void policies.reload()}
+              add={{
+                label: "New policy",
+                title: "New policy",
+                render: (done) => (
+                  <PolicyForm
+                    draft={draft}
+                    onDone={done}
+                    onSubmit={async (policy) => {
+                      await call(`${S}.createAccessPolicy`, { appId: app.id, policy });
+                      await policies.reload();
+                    }}
+                  />
+                ),
+              }}
+              remove={(p) => ({
+                title: "Delete policy",
+                message: `Delete policy ${p.name}?`,
+                run: async () => {
+                  await call(`${S}.deleteAccessPolicy`, { appId: app.id, policyId: p.id });
+                  await policies.reload();
+                },
+              })}
+              renderDetail={(p, { askRemove }) => (
+                <PolicyDetail
+                  policy={p}
+                  busy={busy}
+                  draft={draft}
+                  onRemove={askRemove}
+                  onSave={async (policy) => {
+                    await call(`${S}.updateAccessPolicy`, { appId: app.id, policyId: p.id, policy });
+                    await policies.reload();
+                  }}
+                />
+              )}
+            />
           )}
 
           {section === "tokens" && (
-            <CfTable<CfServiceToken>
-              bem="comp-cloudflare-security__tokens"
+            <CfRecordsView<CfServiceToken>
+              ctx={ctx}
+              bem={`${BEM}__tokens`}
               rpType="cloudflare.service-token"
               resourceId={resourceId}
-              rows={tokens}
-              rowId={(t) => t.id}
+              storageKey="table:service-tokens"
+              viewLabel="All service tokens"
+              icon={KeyRound}
+              list={tokens}
+              rowKey="id"
               rowLabel={(t) => t.name}
+              columns={TOKEN_COLUMNS}
               emptyText="No service tokens."
-              columns={[
-                { key: "name", label: "Name", render: (t) => <span className="font-medium">{t.name}</span> },
-                { key: "client", label: "Client ID", render: (t) => t.client_id },
-                { key: "expires", label: "Expires", render: (t) => t.expires_at ?? "" },
-              ]}
+              busy={busy}
+              runAction={runAction}
+              draft={draft}
+              clearError={clearError}
+              onRefresh={() => void tokens.reload()}
+              renderDetail={(t) => (
+                <CfDetails>
+                  <CfSection title="Service token">
+                    <CfFacts facts={[["Client ID", t.client_id], ["Created", formatDate(t.created_at)], ["Expires", formatDate(t.expires_at)], ["Token ID", t.id]]} />
+                  </CfSection>
+                </CfDetails>
+              )}
             />
           )}
         </CapabilityGate>
       </div>
-
-      {appModal && (
-        <AppModal
-          busy={busy}
-          onClose={() => setAppModal(false)}
-          onSubmit={(name, domain) =>
-            void runAction(async () => {
-              await call(`${S}.createAccessApp`, { app: { name, domain } });
-              setAppModal(false);
-              await load("apps");
-            })
-          }
-        />
-      )}
-
-      {policyModal.open && app && (
-        <PolicyModal
-          policy={policyModal.policy}
-          busy={busy}
-          onClose={() => setPolicyModal({ open: false })}
-          onSubmit={(policy) =>
-            void runAction(async () => {
-              if (policyModal.policy) {
-                await call(`${S}.updateAccessPolicy`, { appId: app.id, policyId: policyModal.policy.id, policy });
-              } else {
-                await call(`${S}.createAccessPolicy`, { appId: app.id, policy });
-              }
-              setPolicyModal({ open: false });
-              await reloadPolicies(app.id);
-            })
-          }
-        />
-      )}
-
-      {confirm && (
-        <ConfirmModal
-          title={confirm.title}
-          message={confirm.message}
-          busy={busy}
-          onClose={() => setConfirm(null)}
-          onConfirm={() => {
-            const run = confirm.run;
-            setConfirm(null);
-            void runAction(run);
-          }}
-        />
-      )}
+      {discardModal}
     </div>
   );
 }
 
-function AppModal({
-  busy,
-  onClose,
-  onSubmit,
-}: {
-  busy: boolean;
-  onClose: () => void;
-  onSubmit: (name: string, domain: string) => void;
-}) {
+function AppForm({ draft, onDone, onSubmit }: { draft: DraftGuard; onDone: () => void; onSubmit: (name: string, domain: string) => Promise<void> }) {
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   return (
-    <Modal open onClose={onClose} size="sm" className="comp-cloudflare-security__app-modal">
-      <Modal.Header>New Access application</Modal.Header>
-      <Modal.Body>
-        <div className="space-y-1.5">
-          <Label>Name</Label>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Admin portal" autoFocus />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Domain</Label>
-          <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="admin.example.com" />
-        </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="outline" size="lg" className="flex-1" onClick={onClose} disabled={busy}>
-          Cancel
-        </Button>
-        <Button size="lg" className="flex-1" disabled={busy || !name.trim() || !domain.trim()} onClick={() => onSubmit(name.trim(), domain.trim())}>
-          Create
-        </Button>
-      </Modal.Footer>
-    </Modal>
+    <CfForm submitLabel="Create" valid={!!name.trim() && !!domain.trim()} dirty={!!name || !!domain} draft={draft} onDone={onDone} onSubmit={() => onSubmit(name.trim(), domain.trim())}>
+      <CfField label="Name">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Admin portal" autoFocus />
+      </CfField>
+      <CfField label="Domain">
+        <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="admin.example.com" />
+      </CfField>
+    </CfForm>
+  );
+}
+
+function PolicyDetail({ policy, busy, draft, onSave, onRemove }: {
+  policy: CfAccessPolicy;
+  busy: boolean;
+  draft: DraftGuard;
+  onSave: (policy: Record<string, unknown>) => Promise<void>;
+  onRemove: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <PolicyForm policy={policy} draft={draft} onDone={() => setEditing(false)} onSubmit={onSave} />;
+  const rules = (list?: unknown[]) => (list?.length ? JSON.stringify(list, null, 2) : undefined);
+  return (
+    <CfDetails>
+      <CfSection
+        title="Policy"
+        actions={
+          <>
+            <EditButton disabled={busy} onClick={() => setEditing(true)} />
+            <DeleteButton disabled={busy} onClick={onRemove} />
+          </>
+        }
+      >
+        <CfFacts
+          facts={[
+            ["Decision", policy.decision],
+            ["Precedence", policy.precedence],
+            ["Include", rules(policy.include)],
+            ["Exclude", rules(policy.exclude)],
+            ["Require", rules(policy.require)],
+          ]}
+        />
+      </CfSection>
+    </CfDetails>
   );
 }
 
 const DECISIONS = ["allow", "deny", "bypass", "non_identity"];
 
-function PolicyModal({
-  policy,
-  busy,
-  onClose,
-  onSubmit,
-}: {
+function PolicyForm({ policy, draft, onDone, onSubmit }: {
   policy?: CfAccessPolicy;
-  busy: boolean;
-  onClose: () => void;
-  onSubmit: (policy: Record<string, unknown>) => void;
+  draft: DraftGuard;
+  onDone: () => void;
+  onSubmit: (policy: Record<string, unknown>) => Promise<void>;
 }) {
-  const [name, setName] = useState(policy?.name ?? "");
-  const [decision, setDecision] = useState(policy?.decision ?? "allow");
-  const [includeText, setIncludeText] = useState(
-    JSON.stringify(policy?.include ?? [{ email_domain: { domain: "example.com" } }], null, 2),
-  );
-  const [parseError, setParseError] = useState<string | null>(null);
-
-  const submit = () => {
-    let include: unknown;
-    try {
-      include = JSON.parse(includeText);
-    } catch (e) {
-      setParseError(String(e instanceof Error ? e.message : e));
-      return;
-    }
-    onSubmit({ name: name.trim(), decision, include });
+  const now = {
+    name: policy?.name ?? "",
+    decision: policy?.decision ?? "allow",
+    include: JSON.stringify(policy?.include ?? [{ email_domain: { domain: "example.com" } }], null, 2),
   };
-
+  const [initial] = useState(now);
+  const [name, setName] = useState(initial.name);
+  const [decision, setDecision] = useState(initial.decision);
+  const [includeText, setIncludeText] = useState(initial.include);
   return (
-    <Modal open onClose={onClose} size="md" className="comp-cloudflare-security__policy-modal">
-      <Modal.Header>{policy ? "Edit policy" : "New policy"}</Modal.Header>
-      <Modal.Body>
-        <div className="flex gap-3">
-          <div className="flex-1 space-y-1.5">
-            <Label>Name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Allow team" autoFocus />
-          </div>
-          <div className="w-40 space-y-1.5">
-            <Label>Decision</Label>
-            <Select value={decision} onValueChange={setDecision}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {DECISIONS.map((d) => (
-                  <SelectItem key={d} value={d}>
-                    {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-        <div className="space-y-1.5">
-          <Label>Include rules (JSON)</Label>
-          <Textarea
-            rows={8}
-            value={includeText}
-            onChange={(e) => {
-              setIncludeText(e.target.value);
-              setParseError(null);
-            }}
-            placeholder='[{"email_domain":{"domain":"example.com"}}]'
-          />
-          {parseError && <p className="text-destructive">{parseError}</p>}
-        </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="outline" size="lg" className="flex-1" onClick={onClose} disabled={busy}>
-          Cancel
-        </Button>
-        <Button size="lg" className="flex-1" disabled={busy || !name.trim()} onClick={submit}>
-          {policy ? "Save" : "Create"}
-        </Button>
-      </Modal.Footer>
-    </Modal>
+    <CfForm
+      submitLabel={policy ? "Save" : "Create"}
+      valid={!!name.trim()}
+      dirty={name !== initial.name || decision !== initial.decision || includeText !== initial.include}
+      draft={draft}
+      changedElsewhere={JSON.stringify(now) !== JSON.stringify(initial) && "policy"}
+      onDone={onDone}
+      onSubmit={async () => {
+        const include: unknown = JSON.parse(includeText); // its message is shown in the form
+        await onSubmit({ name: name.trim(), decision, include });
+      }}
+    >
+      <CfField label="Name">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Allow team" autoFocus />
+      </CfField>
+      <CfField label="Decision">
+        <Select value={decision} onValueChange={setDecision}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DECISIONS.map((d) => (
+              <SelectItem key={d} value={d}>{d}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </CfField>
+      <CfField label="Include rules (JSON)">
+        <Textarea rows={12} value={includeText} onChange={(e) => setIncludeText(e.target.value)} placeholder='[{"email_domain":{"domain":"example.com"}}]' />
+      </CfField>
+    </CfForm>
   );
 }

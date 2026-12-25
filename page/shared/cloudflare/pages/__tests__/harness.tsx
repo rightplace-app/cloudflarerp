@@ -1,0 +1,103 @@
+// The real pages over an invented Cloudflare account: methods answer from memory and every call is kept.
+
+import { act, createElement, type ComponentType } from "react";
+import { createRoot } from "react-dom/client";
+import { ConfirmProvider } from "@rightplace/ui";
+import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+
+export type Answers = Record<string, (params: Record<string, unknown>) => unknown>;
+
+export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: string, answers: Answers, kept: Record<string, string> = {}, resource = "R1") {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
+  globalThis.CSS ??= { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } as never;
+  Element.prototype.scrollIntoView ??= () => {};
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const listeners = new Set<() => void>();
+  const methods = new Proxy({}, {
+    get: (_, name: string) => async (params: Record<string, unknown>) => {
+      const method = name.replace(`@rightplace/${slug}.`, "");
+      const { resourceId, ...rest } = params;
+      if (resourceId !== resource) throw new Error("wrong resource");
+      calls.push({ method, params: rest });
+      const answer = answers[method];
+      if (!answer) throw new Error(`no answer for ${name}`);
+      return structuredClone(await answer(rest));
+    },
+  });
+  const ctx = {
+    resourceId: resource,
+    signal: new AbortController().signal,
+    methods,
+    sdk: {
+      resource: { getConfig: async () => ({ capabilities: {} }) },
+      appletState: {
+        // As in Core: `resourceId` is not part of what identifies a value.
+        get: async ({ scopeKey }: { scopeKey: string }) => { if (kept[scopeKey] === "unreadable") throw new Error("no database"); return kept[scopeKey] ?? null; },
+        set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { kept[scopeKey] = valueJson; },
+      },
+      dataChanges: { subscribe: async (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); } },
+    },
+  } as unknown as AppletCtx;
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const settle = (ms = 0) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(Page, { ctx }))));
+  await settle(20);
+
+  const byText = (scope: ParentNode, text: string) =>
+    [...scope.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
+  const page = {
+    calls,
+    kept,
+    settle,
+    container,
+    names: () => calls.map((c) => c.method),
+    last: (method: string) => calls.filter((c) => c.method === method).at(-1)?.params,
+    row: (id: string) => {
+      const row = container.querySelector<HTMLElement>(`tr[data-rp-id="${id}"]`);
+      if (!row) throw new Error(`no row ${id}`);
+      return row;
+    },
+    rowIds: () => [...container.querySelectorAll<HTMLElement>("tr[data-rp-id]")].map((r) => r.dataset.rpId),
+    drawer: () => container.querySelector<HTMLElement>(".comp-cloudflare-records__panel"),
+    title: () => container.querySelector(".comp-cloudflare-drawer__title")?.textContent ?? null,
+    click: async (target: Element | undefined | null) => {
+      if (!target) throw new Error("nothing to click");
+      await act(async () => {
+        target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle(20);
+    },
+    /** Presses the button with this text or label: in `scope`, else anywhere (dialogs are outside the page). */
+    press: async (text: string, scope: ParentNode = document) => {
+      const found = byText(scope, text);
+      if (!found) throw new Error(`no button "${text}"`);
+      if ((found as HTMLButtonElement).disabled) throw new Error(`"${text}" is disabled`);
+      await page.click(found);
+    },
+    has: (text: string, scope: ParentNode = document) => !!byText(scope, text),
+    type: async (field: Element | null | undefined, value: string) => {
+      const input = field as HTMLInputElement;
+      const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    },
+    changedElsewhere: async () => {
+      listeners.forEach((listener) => listener());
+      await settle(350);
+    },
+    close: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      document.body.replaceChildren();
+    },
+  };
+  return page;
+}

@@ -1,0 +1,17 @@
+// Test-only resolution: one React for the page and the linked packages it imports.
+import path from "node:path";
+import { defineConfig } from "vitest/config";
+
+const modules = path.resolve(__dirname, "node_modules");
+
+export default defineConfig({
+  test: { server: { deps: { inline: [/@tanstack/, /@radix-ui/] } } },
+  resolve: {
+    dedupe: ["react", "react-dom"],
+    alias: {
+      "@/lib/utils": path.resolve(__dirname, "../../rightplace-project/packages/smart-table/src/lib/utils.ts"),
+      react: path.join(modules, "react"),
+      "react-dom": path.join(modules, "react-dom"),
+    },
+  },
+});

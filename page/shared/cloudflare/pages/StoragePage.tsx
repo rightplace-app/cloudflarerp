@@ -1,18 +1,22 @@
-// Four sections behind a toggle: R2 | D1 | KV | Hyperdrive.
+// Four sections behind tabs: R2 | D1 | KV | Hyperdrive.
 // D1 opens the full db-table editor (table browser + SQL console) via the
-// shared SQLite-over-runSql adapter; KV opens a key browser.
+// shared SQLite-over-runSql adapter; KV opens a namespace's keys.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import { Button } from "@rightplace/ui";
-import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
+import { Button, Textarea } from "@rightplace/ui";
 import { DbTable, createSqliteRunnerAdapter } from "@rightplace/db-table";
 import type { DbAdapter } from "@rightplace/db-table";
-import { CfTable } from "../../cloudflare/components/CfTable.js";
+import { Archive, Database, Key, ListTree, Loader2, Table2, Zap } from "lucide-react";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
-import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
-import { NamePromptModal } from "../../cloudflare/components/NamePromptModal.js";
-import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { CfChangedElsewhere, CfDetails, CfFacts, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
+import { CfCrumb, CfError, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
+import { DASH, dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
+import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
+import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { useDraft, useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
+import { cfErrorMessage } from "../../cloudflare/lib/formatError.js";
 import type {
   CfCapabilityArea,
   CfD1Database,
@@ -23,6 +27,7 @@ import type {
 } from "../../cloudflare/lib/types.js";
 
 const ST = "@rightplace/cloudflare-storage";
+const BEM = "comp-cloudflare-storage";
 
 type Section = "r2" | "d1" | "kv" | "hyperdrive";
 const SECTIONS: Array<{ id: Section; label: string; area: CfCapabilityArea }> = [
@@ -32,63 +37,58 @@ const SECTIONS: Array<{ id: Section; label: string; area: CfCapabilityArea }> = 
   { id: "hyperdrive", label: "Hyperdrive", area: "hyperdrive" },
 ];
 
+const sizeLabel = (bytes?: number) => (bytes ? `${Math.round(bytes / 1024)} KB` : "");
+const originHost = (c: CfHyperdriveConfig) => String((c.origin as { host?: string } | undefined)?.host ?? "");
+
+const NAMESPACE_COLUMNS = [
+  textColumn<CfKvNamespace>("title", "Namespace", (n) => n.title, { width: 320, minWidth: 160 }),
+];
+const KEY_COLUMNS = [
+  textColumn<CfKvKey>("name", "Key", (k) => k.name, { width: 420, minWidth: 160 }),
+  dateColumn<CfKvKey>("expires", "Expires", (k) => expiry(k)),
+];
+const D1_COLUMNS = [
+  textColumn<CfD1Database>("name", "Database", (d) => d.name, { width: 280, minWidth: 160 }),
+  numberColumn<CfD1Database>("tables", "Tables", (d) => d.num_tables),
+  numberColumn<CfD1Database>("size", "Size", (d) => (d.file_size ? Math.round(d.file_size / 1024) : null), { cell: ({ value }) => (value == null ? DASH : `${value} KB`) }),
+];
+const HYPERDRIVE_COLUMNS = [
+  textColumn<CfHyperdriveConfig>("name", "Config", (c) => c.name, { width: 280, minWidth: 160 }),
+  textColumn<CfHyperdriveConfig>("origin", "Origin", originHost, { width: 320 }),
+];
+
+/** Cloudflare gives a key's expiry in seconds. */
+function expiry(key: CfKvKey): string {
+  return key.expiration ? new Date(key.expiration * 1000).toISOString() : "";
+}
+
 export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
-  const { busy, error, runAction } = useAsyncAction();
+  const { busy, error, setError, runAction } = useAsyncAction();
+  const { draft, discardModal } = useDraftGuard();
   const [section, setSection] = useState<Section>("r2");
-
-  const [buckets, setBuckets] = useState<CfR2Bucket[]>([]);
-  const [databases, setDatabases] = useState<CfD1Database[]>([]);
-  const [namespaces, setNamespaces] = useState<CfKvNamespace[]>([]);
-  const [configs, setConfigs] = useState<CfHyperdriveConfig[]>([]);
-  const [createModal, setCreateModal] = useState(false);
-  const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
-
   const [d1Db, setD1Db] = useState<CfD1Database | null>(null);
-
   const [kvNs, setKvNs] = useState<CfKvNamespace | null>(null);
-  const [kvKeys, setKvKeys] = useState<CfKvKey[]>([]);
-  const [kvSelected, setKvSelected] = useState<string | null>(null);
-  const [kvValue, setKvValue] = useState("");
-  // Whether the value in the box is the selected key's. Only then may it be saved.
-  const [kvLoaded, setKvLoaded] = useState(false);
-  // What was opened last. An answer for anything else is dropped, so nothing shows or is saved under another name.
-  const kvOpenedNs = useRef("");
-  const kvOpenedKey = useRef("");
 
-  const load = useCallback(
-    (s: Section) =>
-      runAction(async () => {
-        if (s === "r2") setBuckets(await call<CfR2Bucket[]>(`${ST}.listBuckets`));
-        if (s === "d1") setDatabases(await call<CfD1Database[]>(`${ST}.listD1Databases`));
-        if (s === "kv") setNamespaces(await call<CfKvNamespace[]>(`${ST}.listKvNamespaces`));
-        if (s === "hyperdrive") setConfigs(await call<CfHyperdriveConfig[]>(`${ST}.listHyperdriveConfigs`));
-      }),
-    [call, runAction],
+  const load = useMemo(
+    () => ({
+      r2: section === "r2" ? () => call<CfR2Bucket[]>(`${ST}.listBuckets`) : null,
+      d1: section === "d1" ? () => call<CfD1Database[]>(`${ST}.listD1Databases`) : null,
+      kv: section === "kv" ? () => call<CfKvNamespace[]>(`${ST}.listKvNamespaces`) : null,
+      hyperdrive: section === "hyperdrive" ? () => call<CfHyperdriveConfig[]>(`${ST}.listHyperdriveConfigs`) : null,
+    }),
+    [call, section],
   );
-
-  useEffect(() => {
-    void load(section);
-  }, [load, section]);
-
-  const askDelete = (label: string, fn: () => Promise<void>) =>
-    setConfirm({
-      title: `Delete ${label}`,
-      message: `Delete ${label}? This cannot be undone.`,
-      run: async () => {
-        await fn();
-        await load(section);
-      },
-    });
-
-  const handleCreate = (name: string) =>
-    runAction(async () => {
-      if (section === "r2") await call(`${ST}.createBucket`, { name });
-      if (section === "d1") await call(`${ST}.createD1Database`, { name });
-      if (section === "kv") await call(`${ST}.createKvNamespace`, { title: name });
-      setCreateModal(false);
-      await load(section);
-    });
+  const namespaceId = kvNs?.id;
+  const loadKeys = useMemo(
+    () => (namespaceId ? async () => (await call<{ keys: CfKvKey[] }>(`${ST}.listKvKeys`, { namespaceId })).keys : null),
+    [call, namespaceId],
+  );
+  const buckets = useCfList(ctx, load.r2);
+  const databases = useCfList(ctx, load.d1, !d1Db);
+  const namespaces = useCfList(ctx, load.kv, !kvNs);
+  const configs = useCfList(ctx, load.hyperdrive);
+  const keys = useCfList(ctx, loadKeys);
 
   // D1 editor adapter — SQLite-over-runSql via the queryD1 method.
   const d1Adapter = useMemo<DbAdapter | null>(() => {
@@ -106,297 +106,299 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
     });
   }, [d1Db, call]);
 
-  const openKvKey = (key: string) =>
-    runAction(async () => {
-      if (!kvNs) return;
-      const wanted = `${kvNs.id}\n${key}`;
-      kvOpenedKey.current = wanted;
-      setKvSelected(key);
-      setKvValue("");
-      setKvLoaded(false);
-      const res = await call<{ value: string }>(`${ST}.getKvValue`, { namespaceId: kvNs.id, key });
-      if (kvOpenedKey.current !== wanted) return;
-      setKvValue(res.value);
-      setKvLoaded(true);
-    });
+  const bucketColumns = useMemo(
+    () => [
+      textColumn<CfR2Bucket>("name", "Bucket", (b) => b.name, { width: 280, minWidth: 160 }),
+      dateColumn<CfR2Bucket>("created", "Created", (b) => b.creation_date),
+      pickColumn("location", "Location", buckets.rows, (b) => b.location ?? "auto"),
+    ],
+    [buckets.rows],
+  );
 
-  const loadKvKeys = (ns: CfKvNamespace) =>
-    runAction(async () => {
-      kvOpenedNs.current = ns.id;
-      kvOpenedKey.current = "";
-      setKvNs(ns);
-      setKvKeys([]);
-      setKvSelected(null);
-      setKvValue("");
-      setKvLoaded(false);
-      const res = await call<{ keys: CfKvKey[] }>(`${ST}.listKvKeys`, { namespaceId: ns.id });
-      if (kvOpenedNs.current === ns.id) setKvKeys(res.keys);
-    });
+  const removal = (label: string, method: string, params: Record<string, unknown>, reload: () => Promise<void>) => ({
+    title: `Delete ${label}`,
+    message: `Delete ${label}? This cannot be undone.`,
+    run: async () => {
+      await call(`${ST}.${method}`, params);
+      await reload();
+    },
+  });
+  const creation = (label: string, title: string, field: string, placeholder: string, method: string, param: string, reload: () => Promise<void>) => ({
+    label,
+    title,
+    render: (done: () => void) => (
+      <CfNameForm
+        label={field}
+        placeholder={placeholder}
+        draft={draft}
+        onDone={done}
+        onSubmit={async (name) => {
+          await call(`${ST}.${method}`, { [param]: name });
+          await reload();
+        }}
+      />
+    ),
+  });
 
-  const activeArea = SECTIONS.find((s) => s.id === section)!.area;
-  const inDetail = (section === "d1" && d1Db) || (section === "kv" && kvNs);
+  const { area, label: areaLabel } = SECTIONS.find((s) => s.id === section)!;
+  const listed = kvNs ? keys : { r2: buckets, d1: databases, kv: namespaces, hyperdrive: configs }[section];
+  const clearError = () => setError(null);
+  const shared = { ctx, resourceId, busy, runAction, draft, clearError };
+  const go = (move: () => void) => draft.guard(() => { clearError(); move(); });
 
   return (
-    <div className="comp-cloudflare-storage flex h-full flex-col overflow-hidden">
-      <div
-        className="comp-cloudflare-storage__toolbar flex items-center gap-1 border-b px-3"
-        style={{ height: "var(--toolbar-height)" }}
-      >
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            className={`comp-cloudflare-storage__section-tab rounded px-2 py-1 ${section === s.id ? "bg-muted font-medium" : "opacity-70"}`}
-            onClick={() => {
-              setSection(s.id);
-              setD1Db(null);
-              setKvNs(null);
-            }}
-          >
-            {s.label}
-          </button>
-        ))}
-        <div className="flex-1" />
-        {section !== "hyperdrive" && !inDetail && (
-          <Button size="sm" onClick={() => setCreateModal(true)} disabled={busy}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> New
-          </Button>
+    <div className={`${BEM} flex h-full flex-col overflow-hidden bg-background`}>
+      <CfPageBar bem={BEM}>
+        {d1Db ? (
+          <CfCrumb bem={BEM} back="Databases" title={d1Db.name} onBack={() => go(() => setD1Db(null))} />
+        ) : kvNs ? (
+          <CfCrumb bem={BEM} back="Namespaces" title={kvNs.title} onBack={() => go(() => setKvNs(null))} />
+        ) : (
+          <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
-        {!inDetail && (
-          <Button variant="ghost" size="sm" onClick={() => void load(section)} disabled={busy}>
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
-        )}
-      </div>
+      </CfPageBar>
+      <CfError>{error ?? (d1Db ? null : listed.error)}</CfError>
 
-      {error && <p className="mx-3 mt-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
-
-      <div className="comp-cloudflare-storage__content min-h-0 flex-1 overflow-hidden">
-        <CapabilityGate ctx={ctx} area={activeArea} label={SECTIONS.find((s) => s.id === section)!.label}>
+      <div className={`${BEM}__content min-h-0 flex-1 overflow-hidden`}>
+        <CapabilityGate ctx={ctx} area={area} label={areaLabel}>
           {section === "r2" && (
-            <div className="h-full overflow-auto">
-              <CfTable<CfR2Bucket>
-                bem="comp-cloudflare-storage__buckets"
-                rpType="cloudflare.bucket"
-                resourceId={resourceId}
-                rows={buckets}
-                rowId={(b) => b.name}
-                rowLabel={(b) => b.name}
-                emptyText="No R2 buckets. Object upload/download needs S3 keys (coming later); this view manages buckets."
-                columns={[
-                  { key: "name", label: "Bucket", render: (b) => <span className="font-medium">{b.name}</span> },
-                  { key: "created", label: "Created", render: (b) => b.creation_date },
-                  { key: "location", label: "Location", render: (b) => b.location ?? "auto" },
-                ]}
-                actions={(b) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => askDelete(`bucket ${b.name}`, async () => { await call(`${ST}.deleteBucket`, { name: b.name }); })}
-                  >
-                    Delete
-                  </Button>
-                )}
-              />
-            </div>
+            <CfRecordsView<CfR2Bucket>
+              {...shared}
+              bem={`${BEM}__buckets`}
+              rpType="cloudflare.bucket"
+              storageKey="table:buckets"
+              viewLabel="All buckets"
+              icon={Archive}
+              list={buckets}
+              rowKey="name"
+              rowLabel={(b) => b.name}
+              columns={bucketColumns}
+              emptyText="No R2 buckets. Object upload/download needs S3 keys (coming later); this view manages buckets."
+              onRefresh={() => void buckets.reload()}
+              add={creation("New bucket", "New R2 bucket", "Name", "my-bucket", "createBucket", "name", buckets.reload)}
+              remove={(b) => removal(`bucket ${b.name}`, "deleteBucket", { name: b.name }, buckets.reload)}
+              renderDetail={(b, { askRemove }) => (
+                <CfDetails>
+                  <CfSection title="Bucket" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
+                    <CfFacts facts={[["Created", formatDate(b.creation_date)], ["Location", b.location ?? "auto"], ["Storage class", b.storage_class]]} />
+                  </CfSection>
+                </CfDetails>
+              )}
+            />
           )}
 
           {section === "d1" && !d1Db && (
-            <div className="h-full overflow-auto">
-              <CfTable<CfD1Database>
-                bem="comp-cloudflare-storage__d1"
-                rpType="cloudflare.d1-database"
-                resourceId={resourceId}
-                rows={databases}
-                rowId={(d) => d.uuid}
-                rowLabel={(d) => d.name}
-                onRowClick={(d) => setD1Db(d)}
-                emptyText="No D1 databases."
-                columns={[
-                  { key: "name", label: "Database", render: (d) => <span className="font-medium">{d.name}</span> },
-                  { key: "tables", label: "Tables", render: (d) => d.num_tables ?? "" },
-                  { key: "size", label: "Size", render: (d) => (d.file_size ? `${Math.round(d.file_size / 1024)} KB` : "") },
-                ]}
-                actions={(d) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => askDelete(`D1 database ${d.name}`, async () => { await call(`${ST}.deleteD1Database`, { databaseId: d.uuid }); })}
-                  >
-                    Delete
-                  </Button>
-                )}
-              />
-            </div>
+            <CfRecordsView<CfD1Database>
+              {...shared}
+              bem={`${BEM}__d1`}
+              rpType="cloudflare.d1-database"
+              storageKey="table:d1"
+              viewLabel="All databases"
+              icon={Database}
+              list={databases}
+              rowKey="uuid"
+              rowLabel={(d) => d.name}
+              columns={D1_COLUMNS}
+              emptyText="No D1 databases."
+              onRefresh={() => void databases.reload()}
+              child={{ label: "Tables", open: (d) => go(() => setD1Db(d)) }}
+              add={creation("New database", "New D1 database", "Name", "my-database", "createD1Database", "name", databases.reload)}
+              remove={(d) => removal(`D1 database ${d.name}`, "deleteD1Database", { databaseId: d.uuid }, databases.reload)}
+              renderDetail={(d, { askRemove }) => (
+                <CfDetails>
+                  <CfSection>
+                    <Button size="sm" className={`${BEM}__open-tables gap-1.5`} onClick={() => go(() => setD1Db(d))}>
+                      <Table2 size={14} /> Tables and SQL
+                    </Button>
+                  </CfSection>
+                  <CfSection title="Database" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
+                    <CfFacts
+                      facts={[
+                        ["Tables", d.num_tables],
+                        ["Size", sizeLabel(d.file_size)],
+                        ["Version", d.version],
+                        ["Created", formatDate(d.created_at)],
+                        ["Database ID", d.uuid],
+                      ]}
+                    />
+                  </CfSection>
+                </CfDetails>
+              )}
+            />
           )}
 
           {section === "d1" && d1Db && d1Adapter && (
-            <div className="comp-cloudflare-storage__d1-editor flex h-full flex-col">
-              <div className="flex items-center gap-2 border-b px-3 py-1.5">
-                <Button variant="ghost" size="sm" onClick={() => setD1Db(null)}>
-                  <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Databases
-                </Button>
-                <span className="font-medium">{d1Db.name}</span>
-              </div>
-              <div className="min-h-0 flex-1">
-                <DbTable adapter={d1Adapter} />
-              </div>
+            <div className={`${BEM}__d1-editor h-full min-h-0`}>
+              <DbTable adapter={d1Adapter} />
             </div>
           )}
 
           {section === "kv" && !kvNs && (
-            <div className="h-full overflow-auto">
-              <CfTable<CfKvNamespace>
-                bem="comp-cloudflare-storage__kv"
-                rpType="cloudflare.kv-namespace"
-                resourceId={resourceId}
-                rows={namespaces}
-                rowId={(n) => n.id}
-                rowLabel={(n) => n.title}
-                onRowClick={(n) => void loadKvKeys(n)}
-                emptyText="No KV namespaces."
-                columns={[{ key: "title", label: "Namespace", render: (n) => <span className="font-medium">{n.title}</span> }]}
-                actions={(n) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => askDelete(`KV namespace ${n.title}`, async () => { await call(`${ST}.deleteKvNamespace`, { namespaceId: n.id }); })}
-                  >
-                    Delete
-                  </Button>
-                )}
-              />
-            </div>
+            <CfRecordsView<CfKvNamespace>
+              {...shared}
+              bem={`${BEM}__kv`}
+              rpType="cloudflare.kv-namespace"
+              storageKey="table:kv"
+              viewLabel="All namespaces"
+              icon={Key}
+              list={namespaces}
+              rowKey="id"
+              rowLabel={(n) => n.title}
+              columns={NAMESPACE_COLUMNS}
+              emptyText="No KV namespaces."
+              onRefresh={() => void namespaces.reload()}
+              child={{ label: "Keys", open: (n) => go(() => setKvNs(n)) }}
+              add={creation("New namespace", "New KV namespace", "Title", "my-namespace", "createKvNamespace", "title", namespaces.reload)}
+              remove={(n) => removal(`KV namespace ${n.title}`, "deleteKvNamespace", { namespaceId: n.id }, namespaces.reload)}
+              renderDetail={(n, { askRemove }) => (
+                <CfDetails>
+                  <CfSection>
+                    <Button size="sm" className={`${BEM}__open-keys gap-1.5`} onClick={() => go(() => setKvNs(n))}>
+                      <ListTree size={14} /> Keys
+                    </Button>
+                  </CfSection>
+                  <CfSection title="Namespace" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
+                    <CfFacts facts={[["Title", n.title], ["Namespace ID", n.id]]} />
+                  </CfSection>
+                </CfDetails>
+              )}
+            />
           )}
 
           {section === "kv" && kvNs && (
-            <div className="comp-cloudflare-storage__kv-browser flex h-full min-h-0">
-              <div className="flex w-1/2 flex-col overflow-hidden border-r">
-                <div className="flex items-center gap-2 border-b px-2 py-1.5">
-                  <Button variant="ghost" size="sm" onClick={() => setKvNs(null)}>
-                    <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Namespaces
-                  </Button>
-                  <span className="font-medium">{kvNs.title}</span>
-                </div>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <CfTable<CfKvKey>
-                    bem="comp-cloudflare-storage__kv-keys"
-                    rpType="cloudflare.kv-key"
-                    resourceId={resourceId}
-                    rows={kvKeys}
-                    rowId={(k) => k.name}
-                    rowLabel={(k) => k.name}
-                    onRowClick={(k) => void openKvKey(k.name)}
-                    emptyText="No keys."
-                    columns={[{ key: "name", label: "Key", render: (k) => k.name }]}
-                    actions={(k) => (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() =>
-                          askDelete(`key ${k.name}`, async () => {
-                            await call(`${ST}.deleteKvKey`, { namespaceId: kvNs.id, key: k.name });
-                            await loadKvKeys(kvNs);
-                          })
-                        }
-                      >
-                        Delete
-                      </Button>
-                    )}
-                  />
-                </div>
-              </div>
-              <div className="flex w-1/2 flex-col gap-2 p-3">
-                {kvSelected ? (
-                  <>
-                    <span className="font-medium">{kvSelected}</span>
-                    <textarea
-                      className="comp-cloudflare-storage__kv-value min-h-0 flex-1 resize-none rounded-md border bg-transparent p-2 outline-none"
-                      value={kvValue}
-                      onChange={(e) => setKvValue(e.target.value)}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                    />
-                    <div>
-                      <Button
-                        size="sm"
-                        disabled={busy || !kvLoaded}
-                        onClick={() =>
-                          void runAction(async () => {
-                            await call(`${ST}.putKvValue`, { namespaceId: kvNs.id, key: kvSelected, value: kvValue });
-                          })
-                        }
-                      >
-                        Save value
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <span className="opacity-70">Select a key to view its value.</span>
-                )}
-              </div>
-            </div>
+            <CfRecordsView<CfKvKey>
+              {...shared}
+              bem={`${BEM}__kv-keys`}
+              rpType="cloudflare.kv-key"
+              storageKey={`table:kv-keys:${kvNs.id}`}
+              viewLabel="All keys"
+              icon={Key}
+              list={keys}
+              rowKey="name"
+              rowLabel={(k) => k.name}
+              columns={KEY_COLUMNS}
+              emptyText="No keys."
+              onRefresh={() => void keys.reload()}
+              remove={(k) => removal(`key ${k.name}`, "deleteKvKey", { namespaceId: kvNs.id, key: k.name }, keys.reload)}
+              renderDetail={(k, { askRemove }) => (
+                <KvKeyDetail ctx={ctx} call={call} namespaceId={kvNs.id} kvKey={k} busy={busy} draft={draft} onRemove={askRemove} />
+              )}
+            />
           )}
 
           {section === "hyperdrive" && (
-            <div className="h-full overflow-auto">
-              <CfTable<CfHyperdriveConfig>
-                bem="comp-cloudflare-storage__hyperdrive"
-                rpType="cloudflare.hyperdrive-config"
-                resourceId={resourceId}
-                rows={configs}
-                rowId={(c) => c.id}
-                rowLabel={(c) => c.name}
-                emptyText="No Hyperdrive configs. Create/update via the agent tools or apiRequest (origin carries DB credentials — the v1 UI is read + delete)."
-                columns={[
-                  { key: "name", label: "Config", render: (c) => <span className="font-medium">{c.name}</span> },
-                  { key: "origin", label: "Origin", render: (c) => String((c.origin as { host?: string })?.host ?? "") },
-                ]}
-                actions={(c) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => askDelete(`Hyperdrive config ${c.name}`, async () => { await call(`${ST}.deleteHyperdriveConfig`, { configId: c.id }); })}
-                  >
-                    Delete
-                  </Button>
-                )}
-              />
-            </div>
+            <CfRecordsView<CfHyperdriveConfig>
+              {...shared}
+              bem={`${BEM}__hyperdrive`}
+              rpType="cloudflare.hyperdrive-config"
+              storageKey="table:hyperdrive"
+              viewLabel="All configs"
+              icon={Zap}
+              list={configs}
+              rowKey="id"
+              rowLabel={(c) => c.name}
+              columns={HYPERDRIVE_COLUMNS}
+              emptyText="No Hyperdrive configs. Create/update via the agent tools or apiRequest (origin carries DB credentials — the v1 UI is read + delete)."
+              onRefresh={() => void configs.reload()}
+              remove={(c) => removal(`Hyperdrive config ${c.name}`, "deleteHyperdriveConfig", { configId: c.id }, configs.reload)}
+              renderDetail={(c, { askRemove }) => {
+                // Named one by one: an origin may carry database credentials.
+                const origin = (c.origin ?? {}) as { scheme?: string; host?: string; port?: number; database?: string; user?: string };
+                return (
+                  <CfDetails>
+                    <CfSection title="Config" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
+                      <CfFacts
+                        facts={[
+                          ["Host", origin.host],
+                          ["Port", origin.port],
+                          ["Scheme", origin.scheme],
+                          ["Database", origin.database],
+                          ["User", origin.user],
+                          ["Config ID", c.id],
+                        ]}
+                      />
+                    </CfSection>
+                  </CfDetails>
+                );
+              }}
+            />
           )}
         </CapabilityGate>
       </div>
+      {discardModal}
+    </div>
+  );
+}
 
-      {createModal && (
-        <NamePromptModal
-          title={section === "r2" ? "New R2 bucket" : section === "d1" ? "New D1 database" : "New KV namespace"}
-          label={section === "kv" ? "Title" : "Name"}
-          placeholder={section === "r2" ? "my-bucket" : section === "d1" ? "my-database" : "my-namespace"}
-          busy={busy}
-          onClose={() => setCreateModal(false)}
-          onSubmit={(name) => void handleCreate(name)}
-        />
-      )}
+function KvKeyDetail({ ctx, call, namespaceId, kvKey, busy, draft, onRemove }: {
+  ctx: AppletCtx;
+  call: CfMethods["call"];
+  namespaceId: string;
+  kvKey: CfKvKey;
+  busy: boolean;
+  draft: DraftGuard;
+  onRemove: () => void;
+}) {
+  const key = kvKey.name;
+  // Null until the key's own value was read. Only then may it be saved.
+  const [saved, setSaved] = useState<string | null>(null);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = saved !== null && value !== saved;
+  useDraft(draft, dirty, saving);
+  const read = useCfDetail(ctx, () => call<{ value: string }>(`${ST}.getKvValue`, { namespaceId, key }), dirty || saving);
 
-      {confirm && (
-        <ConfirmModal
-          title={confirm.title}
-          message={confirm.message}
-          busy={busy}
-          onClose={() => setConfirm(null)}
-          onConfirm={() => {
-            const run = confirm.run;
-            setConfirm(null);
-            void runAction(run);
-          }}
-        />
-      )}
+  useEffect(() => {
+    if (!read.ready || !read.data) return;
+    setSaved(read.data.value);
+    setValue(read.data.value);
+  }, [read.ready, read.data]);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await call(`${ST}.putKvValue`, { namespaceId, key, value });
+      setSaved(value);
+      read.replace({ value });
+    } catch (e) {
+      setError(cfErrorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={`${BEM}__kv-detail flex min-h-0 flex-1 flex-col`}>
+      <CfSection title="Key" actions={<DeleteButton disabled={busy || saving} onClick={onRemove} />}>
+        <CfFacts facts={[["Name", key], ["Expires", formatDate(expiry(kvKey))]]} />
+      </CfSection>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
+        <h3 className="font-medium">Value</h3>
+        {saved === null && !read.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {(error ?? read.error) && <p role="alert" className="break-words rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error ?? read.error}</p>}
+        {saved !== null && (
+          <>
+            <Textarea
+              aria-label="Value"
+              className={`${BEM}__kv-value min-h-0 flex-1 resize-none`}
+              value={value}
+              disabled={saving}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            {read.changedElsewhere && !saving && <CfChangedElsewhere what="value" />}
+            <div className="flex gap-2">
+              {dirty && (
+                <Button variant="outline" size="lg" className="flex-1" onClick={() => { setError(null); setValue(saved); }} disabled={saving}>Cancel</Button>
+              )}
+              <Button size="lg" className={`${BEM}__save-value flex-1`} onClick={() => void save()} disabled={busy || saving}>
+                {saving ? "Saving..." : "Save value"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

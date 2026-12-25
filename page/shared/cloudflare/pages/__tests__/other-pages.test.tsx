@@ -1,0 +1,346 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import SecurityPage from "../SecurityPage.js";
+import StoragePage from "../StoragePage.js";
+import TunnelsPage from "../TunnelsPage.js";
+import WorkersPage from "../WorkersPage.js";
+import { openPage, type Answers } from "./harness.js";
+
+// The D1 editor is another package; only that it opens on the chosen database is checked here.
+vi.mock("@rightplace/db-table", () => ({
+  createSqliteRunnerAdapter: (options: { displayName: string }) => options,
+  DbTable: ({ adapter }: { adapter: { displayName: string } }) => <div className="d1-editor">{adapter.displayName}</div>,
+}));
+
+let page: Awaited<ReturnType<typeof openPage>>;
+afterEach(() => page.close());
+const confirm = () => page.press("Delete", document.querySelector(".comp-cloudflare-confirm-modal")!);
+const inputs = () => [...page.drawer()!.querySelectorAll<HTMLInputElement>("input, textarea")];
+
+/** Name-only creation: the button, the form, and the call it makes. */
+async function create(button: string, name: string) {
+  await page.press(button);
+  await page.type(inputs()[0], ` ${name} `);
+  await page.press("Create", page.drawer()!);
+}
+
+describe("Tunnels", () => {
+  const config = { ingress: [{ hostname: "app.example.com", service: "http://localhost:3000", originRequest: { noTLSVerify: true } }, { service: "http_status:404" }], "warp-routing": { enabled: true } };
+  const answers = (): Answers => ({
+    syncTunnels: () => ({ count: 2 }),
+    listTunnels: () => [{ id: "t1", name: "office", status: "healthy", created_at: "2026-10-01T00:00:00Z" }, { id: "t2", name: "lab" }],
+    getTunnel: ({ tunnelId }) => ({ id: tunnelId, name: "office", status: "healthy", connections: [{ id: "c1", colo_name: "ICN", origin_ip: "203.0.113.9", opened_at: "2026-10-01T00:00:00Z" }] }),
+    getTunnelConfig: ({ tunnelId }) => { if (tunnelId === "t2") throw new Error("config unreadable"); return { config }; },
+    updateTunnelConfig: () => ({}),
+    createTunnel: () => ({}),
+    deleteTunnel: () => ({}),
+  });
+
+  it("shows connectors, and saves the rules with everything the config had", async () => {
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", answers());
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    expect(page.drawer()!.querySelector('[data-rp-type="cloudflare.tunnel-connector"]')!.textContent).toContain("ICN");
+    await page.type(inputs()[1], "http://localhost:4000");
+    await page.press("Save config", page.drawer()!);
+    expect(page.last("updateTunnelConfig")).toEqual({
+      tunnelId: "t1",
+      config: { ingress: [{ hostname: "app.example.com", service: "http://localhost:4000", originRequest: { noTLSVerify: true } }, { service: "http_status:404" }], "warp-routing": { enabled: true } },
+    });
+  });
+
+  it("adds and removes rules, and asks before unsaved ones are left", async () => {
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", answers());
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    await page.press("Add rule", page.drawer()!);
+    expect(inputs()).toHaveLength(5);
+    await page.press("Save config", page.drawer()!);
+    expect(page.last("updateTunnelConfig")).toEqual({ tunnelId: "t1", config }); // the empty rule is not sent
+    expect(inputs()).toHaveLength(3);
+    await page.press("Remove rule", page.drawer()!);
+    await page.press("Close details");
+    expect(document.body.textContent).toContain("changes that are not saved");
+    await page.press("Discard");
+    expect(page.drawer()).toBeNull();
+  });
+
+  it("says when the rules changed elsewhere during an edit, and Cancel shows them", async () => {
+    let rules = config;
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", { ...answers(), getTunnelConfig: () => ({ config: rules }) });
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    await page.type(inputs()[1], "http://localhost:4000");
+    await page.changedElsewhere();
+    expect(page.drawer()!.textContent).not.toContain("changed elsewhere");
+    rules = { ...config, ingress: [{ hostname: "new.example.com", service: "http://localhost:9" } as never, ...config.ingress] };
+    await page.changedElsewhere();
+    expect(page.drawer()!.textContent).toContain("changed elsewhere");
+    expect(inputs()[1].value).toBe("http://localhost:4000");
+    await page.press("Cancel", page.drawer()!);
+    expect(inputs().map((i) => i.value)).toEqual(["new.example.com", "http://localhost:9", "app.example.com", "http://localhost:3000", "http_status:404"]);
+  });
+
+  it("does not take the page's own save for somebody else's change", async () => {
+    let rules: object = config;
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", {
+      ...answers(),
+      getTunnelConfig: () => ({ config: rules, tunnel_id: "t1", version: 7 }),
+      updateTunnelConfig: (p) => { rules = Object.fromEntries(Object.entries(p.config as object).reverse()); return {}; },
+    });
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    await page.type(inputs()[1], "http://localhost:4000");
+    await page.press("Save config", page.drawer()!);
+    await page.type(inputs()[1], "http://localhost:5000");
+    await page.changedElsewhere();
+    expect(page.drawer()!.textContent).not.toContain("changed elsewhere");
+    expect(inputs()[1].value).toBe("http://localhost:5000");
+  });
+
+  it("offers no Save for a config that could not be read", async () => {
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", answers());
+    await page.press("Open", page.row("t2"));
+    await page.settle(200);
+    expect(page.drawer()!.textContent).toContain("config unreadable");
+    expect(page.has("Save config")).toBe(false);
+  });
+
+  it("creates, deletes and refreshes", async () => {
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", answers());
+    await create("New tunnel", "branch");
+    expect(page.last("createTunnel")).toEqual({ name: "branch" });
+    await page.press("Delete", page.row("t2"));
+    await confirm();
+    expect(page.last("deleteTunnel")).toEqual({ tunnelId: "t2" });
+    await page.press("Refresh");
+    expect(page.names().slice(-2)).toEqual(["syncTunnels", "listTunnels"]);
+  });
+});
+
+describe("Workers", () => {
+  const answers: Answers = {
+    syncWorkers: () => ({}),
+    listWorkers: () => [{ id: "edge", modified_on: "2026-10-01T00:00:00Z", usage_model: "standard" }],
+    getWorker: () => ({ settings: { compatibility_date: "2026-01-01" } }),
+    listWorkerSecrets: () => [{ name: "API_KEY" }],
+    putWorkerSecret: () => ({}),
+    deleteWorkerSecret: () => ({}),
+    listPagesProjects: () => [{ id: "p1", name: "site", subdomain: "site.pages.dev", domains: ["example.com"], created_on: "2026-10-01T00:00:00Z" }],
+    listPagesDeployments: () => ({ result: [{ id: "abcdef123456", url: "https://abcdef.site.pages.dev" }] }),
+    listQueues: () => [{ queue_id: "q1", queue_name: "mail", producers_total_count: 2 }],
+    createQueue: () => ({}),
+    deleteQueue: () => ({}),
+  };
+
+  it("shows a script's settings and manages its secrets", async () => {
+    page = await openPage(WorkersPage, "cloudflare-workers", answers);
+    await page.press("Open", page.row("edge"));
+    await page.settle(200);
+    expect(page.drawer()!.textContent).toContain("compatibility_date");
+    await page.press("Add secret", page.drawer()!);
+    const [name, value] = [...document.querySelectorAll(".comp-cloudflare-workers__secret-modal input")];
+    await page.type(name, "TOKEN");
+    await page.type(value, " keep spaces ");
+    await page.press("Save", document.querySelector(".comp-cloudflare-workers__secret-modal")!);
+    expect(page.last("putWorkerSecret")).toEqual({ scriptName: "edge", name: "TOKEN", text: " keep spaces " });
+    await page.press("Delete secret API_KEY", page.drawer()!);
+    await confirm();
+    expect(page.last("deleteWorkerSecret")).toEqual({ scriptName: "edge", name: "API_KEY" });
+    await page.press("Refresh");
+    expect(page.names()).toContain("syncWorkers");
+  });
+
+  it("tells that a secret was not deleted, even after another Worker was opened", async () => {
+    let refuse!: (e: Error) => void;
+    const slow = new Promise((_, reject) => { refuse = reject; });
+    page = await openPage(WorkersPage, "cloudflare-workers", { ...answers, listWorkers: () => [{ id: "edge" }, { id: "cron" }], deleteWorkerSecret: () => slow });
+    await page.press("Open", page.row("edge"));
+    await page.settle(200);
+    await page.press("Delete secret API_KEY", page.drawer()!);
+    await confirm();
+    await page.press("Open", page.row("cron"));
+    refuse(new Error("Not allowed"));
+    await page.settle(20);
+    expect(page.container.querySelector(".comp-cloudflare-error")!.textContent).toContain("Not allowed");
+  });
+
+  it("leads from a Pages project to its deployments", async () => {
+    page = await openPage(WorkersPage, "cloudflare-workers", answers);
+    await page.press("Pages");
+    await page.press("Deployments", page.row("p1"));
+    expect(page.last("listPagesDeployments")).toEqual({ projectName: "site" });
+    await page.press("Open", page.row("abcdef123456"));
+    expect(page.drawer()!.textContent).toContain("https://abcdef.site.pages.dev");
+  });
+
+  it("creates and deletes queues", async () => {
+    page = await openPage(WorkersPage, "cloudflare-workers", answers);
+    await page.press("Queues");
+    await create("New queue", "jobs");
+    expect(page.last("createQueue")).toEqual({ name: "jobs" });
+    await page.press("Delete", page.row("q1"));
+    await confirm();
+    expect(page.last("deleteQueue")).toEqual({ queueId: "q1" });
+  });
+});
+
+describe("Zero Trust", () => {
+  const answers: Answers = {
+    listAccessApps: () => [{ id: "a1", uid: "a1", name: "Admin", domain: "admin.example.com", session_duration: "24h" }],
+    createAccessApp: () => ({}),
+    deleteAccessApp: () => ({}),
+    listAccessPolicies: () => [{ id: "p1", uid: "p1", name: "Team", decision: "allow", include: [{ email_domain: { domain: "example.com" } }], require: [{ geo: { country_code: "KR" } }] }],
+    createAccessPolicy: () => ({}),
+    updateAccessPolicy: () => ({}),
+    deleteAccessPolicy: () => ({}),
+    listServiceTokens: () => [{ id: "s1", name: "CI", client_id: "abc.access" }],
+  };
+
+  it("adds and deletes applications", async () => {
+    page = await openPage(SecurityPage, "cloudflare-security", answers);
+    await page.press("New app");
+    await page.type(inputs()[0], "Portal");
+    await page.type(inputs()[1], "portal.example.com");
+    await page.press("Create", page.drawer()!);
+    expect(page.last("createAccessApp")).toEqual({ app: { name: "Portal", domain: "portal.example.com" } });
+    await page.press("Delete", page.row("a1"));
+    await confirm();
+    expect(page.last("deleteAccessApp")).toEqual({ appId: "a1" });
+  });
+
+  it("adds, edits and deletes the policies of an application", async () => {
+    page = await openPage(SecurityPage, "cloudflare-security", answers);
+    await page.press("Policies", page.row("a1"));
+    await page.press("Open", page.row("p1"));
+    expect(page.drawer()!.textContent).toContain("country_code");
+    await page.press("Edit details", page.drawer()!);
+    await page.type(inputs().at(-1), "[not json");
+    await page.press("Save", page.drawer()!);
+    expect(page.names()).not.toContain("updateAccessPolicy");
+    expect(page.drawer()!.querySelector('[role="alert"]')).not.toBeNull();
+    await page.type(inputs().at(-1), '[{"everyone":{}}]');
+    await page.press("Save", page.drawer()!);
+    expect(page.last("updateAccessPolicy")).toEqual({ appId: "a1", policyId: "p1", policy: { name: "Team", decision: "allow", include: [{ everyone: {} }] } });
+    await page.press("New policy");
+    await page.type(inputs()[0], "Guests");
+    await page.press("Create", page.drawer()!);
+    expect(page.last("createAccessPolicy")).toEqual({ appId: "a1", policy: { name: "Guests", decision: "allow", include: [{ email_domain: { domain: "example.com" } }] } });
+    await page.press("Delete", page.row("p1"));
+    await confirm();
+    expect(page.last("deleteAccessPolicy")).toEqual({ appId: "a1", policyId: "p1" });
+  });
+
+  it("shows service tokens, which have nothing to change here", async () => {
+    page = await openPage(SecurityPage, "cloudflare-security", answers);
+    await page.press("Service Tokens");
+    await page.press("Open", page.row("s1"));
+    expect(page.drawer()!.textContent).toContain("abc.access");
+    expect(page.has("Delete", page.container)).toBe(false);
+  });
+});
+
+describe("Storage", () => {
+  const answers: Answers = {
+    listBuckets: () => [{ name: "media", creation_date: "2026-10-01T00:00:00Z" }],
+    createBucket: () => ({}),
+    deleteBucket: () => ({}),
+    listD1Databases: () => [{ uuid: "d1", name: "shop", num_tables: 4, file_size: 40960 }],
+    createD1Database: () => ({}),
+    deleteD1Database: () => ({}),
+    listKvNamespaces: () => [{ id: "n1", title: "flags" }],
+    createKvNamespace: () => ({}),
+    deleteKvNamespace: () => ({}),
+    listKvKeys: () => ({ keys: [{ name: "a" }, { name: "b", expiration: 1800000000 }] }),
+    getKvValue: ({ key }) => { if (key === "b") throw new Error("value unreadable"); return { value: "one" }; },
+    putKvValue: () => ({}),
+    deleteKvKey: () => ({}),
+    listHyperdriveConfigs: () => [{ id: "h1", name: "pg", origin: { host: "db.example.com", password: "do-not-show" } }],
+    deleteHyperdriveConfig: () => ({}),
+  };
+  const open = async () => (page = await openPage(StoragePage, "cloudflare-storage", answers));
+
+  it("creates and deletes in each section with the calls it made before", async () => {
+    await open();
+    await create("New bucket", "logs");
+    expect(page.last("createBucket")).toEqual({ name: "logs" });
+    await page.press("Delete", page.row("media"));
+    await confirm();
+    expect(page.last("deleteBucket")).toEqual({ name: "media" });
+    await page.press("D1");
+    await create("New database", "crm");
+    expect(page.last("createD1Database")).toEqual({ name: "crm" });
+    await page.press("Delete", page.row("d1"));
+    await confirm();
+    expect(page.last("deleteD1Database")).toEqual({ databaseId: "d1" });
+    await page.press("KV");
+    await create("New namespace", "cache");
+    expect(page.last("createKvNamespace")).toEqual({ title: "cache" });
+    await page.press("Delete", page.row("n1"));
+    await confirm();
+    expect(page.last("deleteKvNamespace")).toEqual({ namespaceId: "n1" });
+    await page.press("Hyperdrive");
+    await page.press("Open", page.row("h1"));
+    expect(page.drawer()!.textContent).toContain("db.example.com");
+    expect(page.container.textContent).not.toContain("do-not-show");
+    await page.press("Delete", page.row("h1"));
+    await confirm();
+    expect(page.last("deleteHyperdriveConfig")).toEqual({ configId: "h1" });
+  });
+
+  it("opens the table editor of a D1 database and comes back", async () => {
+    await open();
+    await page.press("D1");
+    await page.press("Tables", page.row("d1"));
+    expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
+    await page.press("Databases");
+    expect(page.rowIds()).toEqual(["d1"]);
+  });
+
+  it("reads, saves and deletes KV values, and saves none it has not read", async () => {
+    await open();
+    await page.press("KV");
+    await page.press("Keys", page.row("n1"));
+    expect(page.last("listKvKeys")).toEqual({ namespaceId: "n1" });
+    await page.press("Open", page.row("a"));
+    expect(page.has("Save value")).toBe(false);
+    await page.settle(200);
+    await page.type(inputs()[0], "two");
+    await page.press("Save value", page.drawer()!);
+    expect(page.last("putKvValue")).toEqual({ namespaceId: "n1", key: "a", value: "two" });
+    await page.press("Open", page.row("b"));
+    await page.settle(200);
+    expect(page.drawer()!.textContent).toContain("value unreadable");
+    expect(page.has("Save value")).toBe(false);
+    await page.press("Delete", page.row("b"));
+    await confirm();
+    expect(page.last("deleteKvKey")).toEqual({ namespaceId: "n1", key: "b" });
+  });
+
+  it("a delete begun in one namespace does not touch the one opened after it", async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((resolve) => { finish = resolve; });
+    page = await openPage(StoragePage, "cloudflare-storage", {
+      ...answers,
+      listKvNamespaces: () => [{ id: "n1", title: "flags" }, { id: "n2", title: "cache" }],
+      listKvKeys: ({ namespaceId }) => ({ keys: [{ name: "a" }, { name: namespaceId === "n1" ? "one" : "two" }] }),
+      deleteKvKey: () => slow.then(() => ({})),
+    });
+    await page.press("KV");
+    await page.press("Keys", page.row("n1"));
+    await page.press("Open", page.row("a"));
+    await page.press("Delete", page.row("a"));
+    await confirm();
+    await page.press("Namespaces");
+    await page.press("Keys", page.row("n2"));
+    await page.press("Open", page.row("a"));
+    await page.settle(200);
+    await page.type(inputs()[0], "typed in the second");
+    finish();
+    await page.settle(50);
+    expect(page.rowIds()).toEqual(["a", "two"]);
+    expect(inputs()[0].value).toBe("typed in the second");
+    await page.click(page.row("two").querySelector("td"));
+    expect(inputs()[0].value).toBe("typed in the second");
+  });
+});

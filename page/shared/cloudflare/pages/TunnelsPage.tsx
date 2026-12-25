@@ -1,242 +1,242 @@
-// Tunnels list → detail (live connectors + ingress editor).
+// Tunnels. The drawer shows a tunnel's live connectors and edits its ingress rules.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input } from "@rightplace/ui";
-import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { CfTable } from "../../cloudflare/components/CfTable.js";
+import { Loader2, Plus, Trash2, Waypoints } from "lucide-react";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
-import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
-import { NamePromptModal } from "../../cloudflare/components/NamePromptModal.js";
-import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { CfChangedElsewhere, CfDetails, CfFacts, CfMiniList, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
+import { CfError, CfPageBar } from "../../cloudflare/components/CfPageBar.js";
+import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
+import { dateColumn, formatDate, pickColumn, statusCell, textColumn } from "../../cloudflare/components/columns.js";
+import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
+import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { useDraft, useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
+import { cfErrorMessage } from "../../cloudflare/lib/formatError.js";
 import type { CfTunnel, CfTunnelConnection } from "../../cloudflare/lib/types.js";
 import { configToSave, splitIngress, type IngressRule, type TunnelConfig } from "../../cloudflare/lib/tunnel-config.js";
 
 const T = "@rightplace/cloudflare-tunnels";
+const BEM = "comp-cloudflare-tunnels";
+const NOT_FOUND = "http_status:404";
 
-
-function statusColor(status?: string): string {
-  if (status === "healthy") return "text-emerald-600";
-  if (status === "degraded") return "text-amber-600";
-  return "text-muted-foreground";
-}
+const statusOf = (t: CfTunnel) => t.status ?? "inactive";
 
 export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
-  const { busy, error, runAction } = useAsyncAction();
+  const { busy, error, setError, runAction } = useAsyncAction();
+  const clearError = useCallback(() => setError(null), [setError]);
+  const { draft, discardModal } = useDraftGuard();
 
-  const [tunnels, setTunnels] = useState<CfTunnel[]>([]);
-  const [tunnel, setTunnel] = useState<(CfTunnel & { connections?: CfTunnelConnection[] }) | null>(null);
-  const [rows, setRows] = useState<IngressRule[]>([]);
-  const [catchAll, setCatchAll] = useState("http_status:404");
-  // The config as read. Without it nothing is saved: saving would replace rules nobody has seen.
-  const [loaded, setLoaded] = useState<TunnelConfig | null>(null);
-  const [createModal, setCreateModal] = useState(false);
-  const [confirm, setConfirm] = useState<null | { title: string; message: string; run: () => Promise<void> }>(null);
+  const loadTunnels = useMemo(() => () => call<CfTunnel[]>(`${T}.listTunnels`), [call]);
+  const tunnels = useCfList(ctx, loadTunnels);
 
-  const loadTunnels = useCallback(
-    (sync = false) =>
-      runAction(async () => {
-        if (sync) await call(`${T}.syncTunnels`);
-        setTunnels(await call<CfTunnel[]>(`${T}.listTunnels`));
-      }),
-    [call, runAction],
+  const columns = useMemo(
+    () => [
+      textColumn<CfTunnel>("name", "Tunnel", (t) => t.name, { width: 280, minWidth: 160 }),
+      pickColumn("status", "Status", tunnels.rows, statusOf, { cell: statusCell }),
+      dateColumn<CfTunnel>("created", "Created", (t) => t.created_at),
+    ],
+    [tunnels.rows],
   );
-
-  useEffect(() => {
-    void loadTunnels();
-  }, [loadTunnels]);
-
-  const openTunnel = (t: CfTunnel) =>
-    runAction(async () => {
-      const full = await call<CfTunnel & { connections?: CfTunnelConnection[] }>(`${T}.getTunnel`, { tunnelId: t.id });
-      setTunnel(full);
-      setLoaded(null);
-      setRows([]);
-      setCatchAll("http_status:404");
-      const cfg = await call<{ config?: TunnelConfig | null }>(`${T}.getTunnelConfig`, { tunnelId: t.id });
-      const config = cfg?.config ?? {};
-      const { rules, catchAll: last } = splitIngress(config);
-      setLoaded(config);
-      setRows(rules);
-      setCatchAll(last?.service ?? "http_status:404");
-    });
-
-  const saveConfig = () => {
-    if (!tunnel || !loaded) return;
-    void runAction(async () => {
-      const config = configToSave(loaded, rows, catchAll);
-      await call(`${T}.updateTunnelConfig`, { tunnelId: tunnel.id, config });
-      setLoaded(config);
-    });
-  };
 
   return (
     <CapabilityGate ctx={ctx} area="tunnels" label="Tunnels">
-      <div className="comp-cloudflare-tunnels flex h-full flex-col overflow-hidden">
-        <div
-          className="comp-cloudflare-tunnels__toolbar flex items-center gap-2 border-b px-3"
-          style={{ height: "var(--toolbar-height)" }}
-        >
-          {tunnel ? (
-            <>
-              <Button variant="ghost" size="sm" onClick={() => setTunnel(null)}>
-                <ArrowLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="font-medium">{tunnel.name}</span>
-              <span className={statusColor(tunnel.status)}>{tunnel.status ?? "inactive"}</span>
-              <div className="flex-1" />
-              <Button size="sm" onClick={saveConfig} disabled={busy || !loaded}>
-                Save config
-              </Button>
-            </>
-          ) : (
-            <>
-              <span className="font-medium">Tunnels</span>
-              <div className="flex-1" />
-              <Button size="sm" onClick={() => setCreateModal(true)} disabled={busy}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> New tunnel
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => void loadTunnels(true)} disabled={busy}>
-                <RefreshCw className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          )}
-        </div>
-
-        {error && <p className="mx-3 mt-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
-
-        <div className="comp-cloudflare-tunnels__content min-h-0 flex-1 overflow-auto">
-          {!tunnel ? (
-            <CfTable<CfTunnel>
-              bem="comp-cloudflare-tunnels__list"
-              rpType="cloudflare.tunnel"
-              resourceId={resourceId}
-              rows={tunnels}
-              rowId={(t) => t.id}
-              rowLabel={(t) => t.name}
-              onRowClick={openTunnel}
-              emptyText="No tunnels."
-              columns={[
-                { key: "name", label: "Tunnel", render: (t) => <span className="font-medium">{t.name}</span> },
-                { key: "status", label: "Status", render: (t) => <span className={statusColor(t.status)}>{t.status ?? "inactive"}</span> },
-                { key: "created", label: "Created", render: (t) => t.created_at ?? "" },
-              ]}
-              actions={(t) => (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      title: "Delete tunnel",
-                      message: `Delete tunnel ${t.name}? Connectors will lose their route.`,
-                      run: async () => {
-                        await call(`${T}.deleteTunnel`, { tunnelId: t.id });
-                        await loadTunnels();
-                      },
-                    })
-                  }
-                >
-                  Delete
-                </Button>
-              )}
-            />
-          ) : (
-            <div className="comp-cloudflare-tunnels__detail flex flex-col gap-4 p-3">
-              <div className="space-y-1">
-                <h4 className="font-medium">Connectors</h4>
-                <CfTable<CfTunnelConnection>
-                  bem="comp-cloudflare-tunnels__connectors"
-                  rpType="cloudflare.tunnel-connector"
-                  resourceId={resourceId}
-                  rows={tunnel.connections ?? []}
-                  rowId={(c) => c.id ?? `${c.colo_name}-${c.opened_at}`}
-                  rowLabel={(c) => c.colo_name ?? "connector"}
-                  emptyText="No active connectors (no cloudflared running for this tunnel)."
-                  columns={[
-                    { key: "colo", label: "Colo", render: (c) => c.colo_name ?? "" },
-                    { key: "origin", label: "Origin IP", render: (c) => c.origin_ip ?? "" },
-                    { key: "opened", label: "Opened", render: (c) => c.opened_at ?? "" },
-                    { key: "pending", label: "State", render: (c) => (c.is_pending_reconnect ? "reconnecting" : "connected") },
-                  ]}
+      <div className={`${BEM} flex h-full flex-col overflow-hidden bg-background`}>
+        <CfPageBar bem={BEM}>
+          <span className="font-medium">Tunnels</span>
+        </CfPageBar>
+        <CfError>{error ?? tunnels.error}</CfError>
+        <div className={`${BEM}__content min-h-0 flex-1`}>
+          <CfRecordsView<CfTunnel>
+            ctx={ctx}
+            bem={`${BEM}__list`}
+            rpType="cloudflare.tunnel"
+            resourceId={resourceId}
+            storageKey="table:tunnels"
+            viewLabel="All tunnels"
+            icon={Waypoints}
+            list={tunnels}
+            rowKey="id"
+            rowLabel={(t) => t.name}
+            columns={columns}
+            emptyText="No tunnels."
+            busy={busy}
+            runAction={runAction}
+            draft={draft}
+            clearError={clearError}
+            onRefresh={() => void tunnels.reload(() => call(`${T}.syncTunnels`))}
+            add={{
+              label: "New tunnel",
+              title: "New tunnel",
+              render: (done) => (
+                <CfNameForm
+                  label="Name"
+                  placeholder="office"
+                  draft={draft}
+                  onDone={done}
+                  onSubmit={async (name) => {
+                    await call(`${T}.createTunnel`, { name });
+                    await tunnels.reload();
+                  }}
                 />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <h4 className="font-medium">Ingress rules</h4>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setRows((r) => [...r, { hostname: "", service: "" }])}
-                    disabled={busy || !loaded}
-                  >
-                    <Plus className="mr-1 h-3.5 w-3.5" /> Add rule
-                  </Button>
-                </div>
-                {rows.map((r, i) => (
-                  <div key={i} className="comp-cloudflare-tunnels__ingress-row flex items-center gap-2">
-                    <Input
-                      value={r.hostname ?? ""}
-                      placeholder="app.example.com"
-                      onChange={(e) => setRows((rr) => rr.map((x, j) => (j === i ? { ...x, hostname: e.target.value } : x)))}
-                    />
-                    <Input
-                      value={r.service ?? ""}
-                      placeholder="http://localhost:3000"
-                      onChange={(e) => setRows((rr) => rr.map((x, j) => (j === i ? { ...x, service: e.target.value } : x)))}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setRows((rr) => rr.filter((_, j) => j !== i))}
-                      disabled={busy}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ))}
-                <div className="comp-cloudflare-tunnels__catchall flex items-center gap-2">
-                  <span className="w-[200px] opacity-70">Catch-all service</span>
-                  <Input value={catchAll} onChange={(e) => setCatchAll(e.target.value)} placeholder="http_status:404" />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {createModal && (
-          <NamePromptModal
-            title="New tunnel"
-            label="Name"
-            placeholder="office"
-            busy={busy}
-            onClose={() => setCreateModal(false)}
-            onSubmit={(name) =>
-              void runAction(async () => {
-                await call(`${T}.createTunnel`, { name });
-                setCreateModal(false);
-                await loadTunnels();
-              })
-            }
-          />
-        )}
-
-        {confirm && (
-          <ConfirmModal
-            title={confirm.title}
-            message={confirm.message}
-            busy={busy}
-            onClose={() => setConfirm(null)}
-            onConfirm={() => {
-              const run = confirm.run;
-              setConfirm(null);
-              void runAction(run);
+              ),
             }}
+            remove={(t) => ({
+              title: "Delete tunnel",
+              message: `Delete tunnel ${t.name}? Connectors will lose their route.`,
+              run: async () => {
+                await call(`${T}.deleteTunnel`, { tunnelId: t.id });
+                await tunnels.reload();
+              },
+            })}
+            renderDetail={(t, { askRemove }) => (
+              <TunnelDetail ctx={ctx} call={call} resourceId={resourceId} tunnel={t} busy={busy} draft={draft} onRemove={askRemove} />
+            )}
           />
-        )}
+        </div>
+        {discardModal}
       </div>
     </CapabilityGate>
+  );
+}
+
+function TunnelDetail({ ctx, call, resourceId, tunnel, busy, draft, onRemove }: {
+  ctx: AppletCtx;
+  call: CfMethods["call"];
+  resourceId: string;
+  tunnel: CfTunnel;
+  busy: boolean;
+  draft: DraftGuard;
+  onRemove: () => void;
+}) {
+  const live = useCfDetail(ctx, () => call<CfTunnel & { connections?: CfTunnelConnection[] }>(`${T}.getTunnel`, { tunnelId: tunnel.id }));
+  const shown = live.data ?? tunnel;
+  const connections = live.data?.connections ?? [];
+
+  return (
+    <CfDetails>
+      <CfSection title="Tunnel" actions={<DeleteButton disabled={busy} onClick={onRemove} />}>
+        <CfFacts facts={[["Status", statusCell({ value: statusOf(shown) })], ["Created", formatDate(shown.created_at)], ["Tunnel ID", shown.id]]} />
+      </CfSection>
+      <CfSection title="Connectors">
+        {live.error && <p role="alert" className="text-destructive">{live.error}</p>}
+        {!live.ready && !live.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {live.ready && (
+          <CfMiniList bem={`${BEM}__connectors`} emptyText="No active connectors (no cloudflared running for this tunnel).">
+            {connections.map((c) => {
+              const id = c.id ?? `${c.colo_name}-${c.opened_at}`;
+              return (
+                <li
+                  key={id}
+                  className={`${BEM}__connector py-1.5`}
+                  data-rp-id={id}
+                  data-rp-type="cloudflare.tunnel-connector"
+                  data-rp-label={c.colo_name ?? "connector"}
+                  data-rp-source={resourceId}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{c.colo_name ?? "connector"}</span>
+                    <span className="opacity-70">{c.is_pending_reconnect ? "reconnecting" : "connected"}</span>
+                  </div>
+                  <div className="select-text break-words opacity-70">{[c.origin_ip, formatDate(c.opened_at)].filter(Boolean).join(" · ")}</div>
+                </li>
+              );
+            })}
+          </CfMiniList>
+        )}
+      </CfSection>
+      <IngressEditor ctx={ctx} call={call} tunnelId={tunnel.id} draft={draft} />
+    </CfDetails>
+  );
+}
+
+function IngressEditor({ ctx, call, tunnelId, draft }: { ctx: AppletCtx; call: CfMethods["call"]; tunnelId: string; draft: DraftGuard }) {
+  // The config as read. Without it nothing is saved: saving would replace rules nobody has seen.
+  const [loaded, setLoaded] = useState<TunnelConfig | null>(null);
+  const [rows, setRows] = useState<IngressRule[]>([]);
+  const [catchAll, setCatchAll] = useState(NOT_FOUND);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const before = loaded && splitIngress(loaded);
+  const dirty = !!before && (JSON.stringify(rows) !== JSON.stringify(before.rules) || catchAll !== (before.catchAll?.service ?? NOT_FOUND));
+  useDraft(draft, dirty, saving);
+  const read = useCfDetail(
+    ctx,
+    async () => (await call<{ config?: TunnelConfig | null } | null>(`${T}.getTunnelConfig`, { tunnelId }))?.config ?? {},
+    dirty || saving,
+  );
+
+  const show = (config: TunnelConfig) => {
+    const { rules, catchAll: last } = splitIngress(config);
+    setLoaded(config);
+    setRows(rules);
+    setCatchAll(last?.service ?? NOT_FOUND);
+  };
+  useEffect(() => {
+    if (read.data) show(read.data);
+  }, [read.data]);
+
+  const save = async () => {
+    if (!loaded || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const config = configToSave(loaded, rows, catchAll);
+      await call(`${T}.updateTunnelConfig`, { tunnelId, config });
+      show(config);
+      read.replace(config);
+    } catch (e) {
+      setError(cfErrorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const change = (index: number, patch: Partial<IngressRule>) => setRows((all) => all.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  const locked = saving || !loaded;
+
+  return (
+    <CfSection
+      title="Ingress rules"
+      actions={
+        <Button variant="ghost" size="sm" className={`${BEM}__add-rule`} onClick={() => setRows((all) => [...all, { hostname: "", service: "" }])} disabled={locked}>
+          <Plus className="mr-1 h-3.5 w-3.5" /> Add rule
+        </Button>
+      }
+    >
+      {read.error && !loaded && <p role="alert" className="text-destructive">{read.error}</p>}
+      {!loaded && !read.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+      {loaded && (
+        <>
+          {rows.map((rule, i) => (
+            <div key={i} className={`${BEM}__ingress-row flex items-start gap-2 rounded-md bg-foreground/[0.03] p-2`}>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Input aria-label="Hostname" value={rule.hostname ?? ""} placeholder="app.example.com" disabled={saving} onChange={(e) => change(i, { hostname: e.target.value })} />
+                <Input aria-label="Service" value={rule.service ?? ""} placeholder="http://localhost:3000" disabled={saving} onChange={(e) => change(i, { service: e.target.value })} />
+                {rule.path && <p className="break-words opacity-70">Path: {rule.path}</p>}
+              </div>
+              <Button variant="ghost" size="sm" aria-label="Remove rule" title="Remove rule" onClick={() => setRows((all) => all.filter((_, j) => j !== i))} disabled={saving}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          ))}
+          <div className={`${BEM}__catchall space-y-1.5`}>
+            <span className="opacity-70">Catch-all service</span>
+            <Input aria-label="Catch-all service" value={catchAll} onChange={(e) => setCatchAll(e.target.value)} placeholder={NOT_FOUND} disabled={saving} />
+          </div>
+          {error && <p role="alert" className="break-words rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
+          {read.changedElsewhere && !saving && <CfChangedElsewhere what="rules" />}
+          <div className="flex gap-2">
+            {dirty && (
+              <Button variant="outline" size="lg" className="flex-1" onClick={() => { setError(null); show(loaded); }} disabled={saving}>Cancel</Button>
+            )}
+            <Button size="lg" className={`${BEM}__save-config flex-1`} onClick={() => void save()} disabled={locked}>
+              {saving ? "Saving..." : "Save config"}
+            </Button>
+          </div>
+        </>
+      )}
+    </CfSection>
   );
 }
