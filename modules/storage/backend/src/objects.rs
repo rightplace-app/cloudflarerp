@@ -54,8 +54,12 @@ pub fn delete_objects(ctx: &Ctx, params: Value) -> R {
     if keys.is_empty() || keys.len() > 100 {
         return invalid("keys are 1 to 100");
     }
-    // All are checked before the first goes.
-    let paths = keys.iter().map(|key| object_path(ctx, &resource_id, &bucket, key)).collect::<Result<Vec<_>, _>>()?;
+    // All are checked before the first goes. `2026/` is the empty object some tools keep for a folder.
+    let path_of = |key: &str| match key.strip_suffix('/') {
+        Some(folder) => object_path(ctx, &resource_id, &bucket, folder).map(|path| format!("{path}%2F")),
+        None => object_path(ctx, &resource_id, &bucket, key),
+    };
+    let paths = keys.iter().map(|key| path_of(key)).collect::<Result<Vec<_>, _>>()?;
     let (mut gone, mut failed) = (vec![], vec![]);
     for (key, path) in keys.iter().zip(paths) {
         match cf_api(ctx, &resource_id, &Req::new("DELETE", path)) {
@@ -146,6 +150,7 @@ mod tests {
         // One line for both.
         assert_eq!(log.borrow().iter().filter(|line| line.starts_with("Deleted")).collect::<Vec<_>>(), ["Deleted 2 files from R2 bucket site"]);
         assert!(delete_objects(&ctx(), json!({ "resourceId": "C1", "bucket": "site", "keys": ["a", "../b"] })).is_err());
+        assert_eq!(delete_objects(&ctx(), json!({ "resourceId": "C1", "bucket": "site", "keys": ["2026/"] })).unwrap()["deleted"], json!(["2026/"]));
         assert_eq!(list_bucket_addresses(&ctx(), json!({ "resourceId": "C1", "bucket": "site" })).unwrap()["addresses"], json!([
             { "url": "https://files.acme.test", "kind": "domain", "ready": true }, { "url": "https://new.acme.test", "kind": "domain", "ready": false }, { "url": "https://pub-1.r2.dev", "kind": "trial", "ready": true }]));
     }

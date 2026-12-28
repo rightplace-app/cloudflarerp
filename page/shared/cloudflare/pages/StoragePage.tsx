@@ -85,7 +85,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
   const { busy, error, setError, runAction } = useAsyncAction();
   const { draft, discardModal } = useDraftGuard();
-  const { place, asked, go: goTo, follow, publish, setGuard } = useStorageNav();
+  const { place, asked, go: goTo, follow, publish, publishFolders, setGuard } = useStorageNav();
   const { section, item, label: itemLabel = item ?? "" } = place;
   // A bucket, a database and a namespace open as pages of their own; a config in the drawer.
   const bucket = section === "r2" ? item : undefined;
@@ -196,7 +196,8 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
       <div className={`${BEM}__content min-h-0 flex-1 overflow-hidden`}>
         <CapabilityGate ctx={ctx} area={area} label={areaLabel} error={error ?? (d1Db || bucket !== undefined ? null : listed.error)}>
           {bucket !== undefined && (
-            <R2Files key={bucket} ctx={ctx} resourceId={resourceId} call={call} bucket={bucket} busy={busy} runAction={runAction} guard={draft} clearError={clearError} />
+            <R2Files key={bucket} ctx={ctx} resourceId={resourceId} call={call} bucket={bucket} folder={place.folder ?? ""} busy={busy} runAction={runAction}
+              onFolder={(folder) => goTo({ section: "r2", item: bucket, label: bucket, ...(folder && { folder }) })} onFolders={publishFolders} />
           )}
           {section === "r2" && bucket === undefined && (
             <CfRecordsView<CfR2Bucket>

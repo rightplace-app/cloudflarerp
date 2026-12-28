@@ -5,9 +5,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AppletCtx, SidebarAction } from "@rightplace/applet-sdk/v2";
 import { callMethod } from "../lib/callMethod.js";
 import {
-  EMPTY_STORAGE_MENU, STORAGE_BLOCK, STORAGE_SECTIONS, STORAGE_SLUG, readHandover, storagePlaceOf,
+  EMPTY_STORAGE_MENU, STORAGE_BLOCK, STORAGE_SECTIONS, STORAGE_SLUG, readHandover, rowId, storagePlaceOf,
   type Handover, type StorageChild, type StorageMenu, type StoragePlace, type StorageSection,
 } from "../lib/cloudflare-host-sidebar.js";
+import type { R2Folder } from "../lib/r2Files.js";
 
 export interface StorageNav {
   place: StoragePlace;
@@ -18,6 +19,8 @@ export interface StorageNav {
   follow: (item: { id: string; label: string } | null) => void;
   /** The page read a list: the menu shows the same. */
   publish: (section: StorageSection, children: StorageChild[]) => void;
+  /** The same for the folders in a bucket or in one of its folders. */
+  publishFolders: (bucket: string, folder: string, folders: string[]) => void;
   /** Asked before the page leaves its place (unsaved changes). */
   setGuard: (guard: (next: () => void) => void) => void;
 }
@@ -29,7 +32,7 @@ export const StorageNavProvider = StorageNavContext.Provider;
 export function useStorageNav(): StorageNav {
   const given = useContext(StorageNavContext);
   const own = usePlace(null);
-  const alone = useMemo(() => ({ ...own, publish: () => {} }), [own]);
+  const alone = useMemo(() => ({ ...own, publish: () => {}, publishFolders: () => {} }), [own]);
   return given ?? alone;
 }
 
@@ -68,37 +71,44 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
     return () => { live = false; };
   }, [ctx, go]);
 
+  /** A list was read: what it holds goes into the menu. */
+  const settle = useCallback((row: string, holds: (now: StorageMenu) => Partial<StorageMenu>) => setMenu((now) => ({
+    ...now, ...holds(now), loading: now.loading.filter((id) => id !== row), failed: now.failed.filter((id) => id !== row),
+  })), []);
   const publish = useCallback((section: StorageSection, children: StorageChild[]) => {
-    setMenu((now) => ({
-      ...now,
-      children: { ...now.children, [section]: children },
-      loading: now.loading.filter((id) => id !== section),
-      failed: now.failed.filter((id) => id !== section),
-    }));
-  }, []);
+    settle(section, (now) => ({ children: { ...now.children, [section]: children } }));
+  }, [settle]);
+  const publishFolders = useCallback((bucket: string, folder: string, folders: string[]) => {
+    const row = rowId({ section: "r2", item: bucket, folder });
+    settle(row, (now) => ({ folders: { ...now.folders, [row]: folders } }));
+  }, [settle]);
 
-  const load = useCallback((section: StorageSection) => {
+  const load = useCallback((row: string) => {
+    const place = storagePlaceOf(row, {});
+    if (!place || !connected || latest.current.loading.includes(row)) return;
+    const { section, item, folder = "" } = place;
     const source = STORAGE_SECTIONS.find((s) => s.id === section)?.children;
-    if (!source || !connected || latest.current.loading.includes(section)) return;
-    setMenu((now) => ({ ...now, loading: [...now.loading, section], failed: now.failed.filter((id) => id !== section) }));
-    callMethod<Record<string, unknown>[] | null>(ctx, `@rightplace/${STORAGE_SLUG}.${source.method}`, { resourceId }).then(
-      (rows) => publish(section, (rows ?? []).map(source.read)),
-      () => setMenu((now) => ({ ...now, loading: now.loading.filter((id) => id !== section), failed: [...now.failed.filter((id) => id !== section), section] })),
-    );
-  }, [ctx, resourceId, connected, publish]);
+    if (!source || (item !== undefined && section !== "r2")) return;
+    const ask = <T,>(method: string, params = {}) => callMethod<T>(ctx, `@rightplace/${STORAGE_SLUG}.${method}`, { resourceId, ...params });
+    setMenu((now) => ({ ...now, loading: [...now.loading, row], failed: now.failed.filter((id) => id !== row) }));
+    (item === undefined
+      ? ask<Record<string, unknown>[] | null>(source.method).then((rows) => publish(section, (rows ?? []).map(source.read)))
+      : foldersIn((cursor) => ask<R2Folder>("listObjects", { bucket: item, ...(folder && { prefix: folder }), ...(cursor && { cursor }) })).then((folders) => publishFolders(item, folder, folders))
+    ).catch(() => setMenu((now) => ({ ...now, loading: now.loading.filter((id) => id !== row), failed: [...now.failed.filter((id) => id !== row), row] })));
+  }, [ctx, resourceId, connected, publish, publishFolders]);
 
   /** Handles an action of the Storage menu. A place to open is answered; the caller opens it. */
   const onAction = useCallback((action: SidebarAction): StoragePlace | null => {
     if (!("blockId" in action) || action.blockId !== STORAGE_BLOCK) return null;
     if (action.type === "expand") {
-      const expanded = STORAGE_SECTIONS.map((s) => s.id).filter((id) => action.expanded.includes(id));
+      const { expanded } = action;
       const opened = expanded.filter((id) => !latest.current.expanded.includes(id));
+      const known = (id: string) => latest.current.children[id as StorageSection] ?? latest.current.folders[id];
       setMenu((now) => ({ ...now, expanded }));
       // A list that was read shows at once. One that failed is tried again.
-      for (const id of opened) if (!latest.current.children[id] || latest.current.failed.includes(id)) load(id);
+      for (const id of opened) if (!known(id) || latest.current.failed.includes(id)) load(id);
     } else if (action.type === "loadChildren") {
-      const place = storagePlaceOf(action.id, {});
-      if (place) load(place.section);
+      load(action.id);
     } else if (action.type === "select") {
       return storagePlaceOf(action.id, latest.current.children);
     }
@@ -106,9 +116,22 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
   }, [load]);
 
   const handover = useMemo<Handover>(
-    () => ({ storageMenu: { expanded: menu.expanded, children: menu.children }, ...(slug === STORAGE_SLUG && { place: at.place }) }),
+    () => ({ storageMenu: { expanded: STORAGE_SECTIONS.map((s) => s.id).filter((id) => menu.expanded.includes(id)), children: menu.children }, ...(slug === STORAGE_SLUG && { place: at.place }) }),
     [menu.expanded, menu.children, at.place, slug],
   );
-  const nav = useMemo<StorageNav>(() => ({ ...at, publish }), [at, publish]);
+  const nav = useMemo<StorageNav>(() => ({ ...at, publish, publishFolders }), [at, publish, publishFolders]);
   return { menu, nav, ready, handover, onAction };
+}
+
+/** The folders of one folder. A long one comes in parts; the menu reads the first few. */
+async function foldersIn(read: (cursor?: string) => Promise<R2Folder>): Promise<string[]> {
+  const all: string[] = [];
+  let cursor: string | undefined;
+  for (let part = 0; part < 5; part++) {
+    const page = await read(cursor);
+    all.push(...page.folders);
+    cursor = page.cursor;
+    if (!cursor) break;
+  }
+  return all;
 }

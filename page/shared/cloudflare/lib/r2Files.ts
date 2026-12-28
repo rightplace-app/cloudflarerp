@@ -5,6 +5,9 @@ export interface R2Folder { objects: R2Object[]; folders: string[]; cursor?: str
 export interface R2Row extends R2Object { name: string; folder: boolean }
 export interface R2Address { url: string; kind: "domain" | "trial"; ready: boolean }
 
+/** A row of the file table. Its id is the key; a folder's ends with a slash. */
+export interface R2Node { id: string; name: string; type: "file" | "folder"; size?: number; modifiedAt?: number; children?: R2Node[] }
+
 export const lastPart = (key: string) => key.replace(/\/$/, "").split("/").pop() ?? key;
 
 export function rowsOf(folder: R2Folder, prefix: string): R2Row[] {
@@ -20,6 +23,27 @@ export function stepsOf(prefix: string): Array<{ name: string; prefix: string }>
   const parts = prefix.split("/").filter(Boolean);
   return parts.map((name, i) => ({ name, prefix: `${parts.slice(0, i + 1).join("/")}/` }));
 }
+
+/** The rows of the open folder as the file table wants them: the folders down to it, with the rows in the last. */
+export function treeOf(prefix: string, rows: R2Row[]): { root: R2Node[]; open: R2Node | null } {
+  let level: R2Node[] = rows.map((row) => ({
+    id: row.key, name: row.name, type: row.folder ? "folder" : "file", ...(row.size !== undefined && { size: row.size }), ...(row.modified && { modifiedAt: Date.parse(row.modified) }),
+  }));
+  let open: R2Node | null = null;
+  for (const step of stepsOf(prefix).reverse()) {
+    const node: R2Node = { id: step.prefix, name: step.name, type: "folder", children: level };
+    open ??= node;
+    level = [node];
+  }
+  return { root: level, open };
+}
+
+/** Why a new folder cannot have this name; null when it can. */
+export function folderNameProblem(name: string): string | null {
+  return name.includes("/") || name === "." || name === ".." || /[\u0000-\u001f\u007f]/.test(name) ? "A folder's name cannot have a slash in it, and cannot be . or .." : null;
+}
+
+export const isPicture = (name: string) => /\.(png|jpe?g|gif|webp|bmp|avif|ico)$/i.test(name);
 
 export function sizeOf(bytes: number | undefined): string {
   if (bytes === undefined || bytes === null) return "";

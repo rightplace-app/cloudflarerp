@@ -36,7 +36,8 @@
     "navigation:write",
     "fs:local:read",
     "fs:local:write",
-    "native:capabilities"
+    "native:capabilities",
+    "media:read"
   ],
   "categories": [
     {

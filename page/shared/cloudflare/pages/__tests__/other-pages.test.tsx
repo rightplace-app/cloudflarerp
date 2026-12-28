@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import SecurityPage from "../SecurityPage.js";
 import StoragePage from "../StoragePage.js";
 import TunnelsPage from "../TunnelsPage.js";
@@ -18,6 +19,9 @@ vi.mock("@rightplace/db-table", () => ({
 let page: Awaited<ReturnType<typeof openPage>>;
 afterEach(() => page.close());
 const confirm = () => page.press("Delete", document.querySelector(".comp-cloudflare-confirm-modal")!);
+/** The file table draws only the rows that fit its height, which jsdom does not know. */
+beforeAll(() => { for (const side of ["offsetHeight", "offsetWidth"]) Object.defineProperty(HTMLElement.prototype, side, { configurable: true, get: () => 800 }); });
+const fileIds = () => [...page.container.querySelectorAll<HTMLElement>(".comp-file-table [data-rp-id]")].map((row) => row.dataset.rpId);
 const inputs = () => [...page.drawer()!.querySelectorAll<HTMLInputElement>("input, textarea")];
 
 /** The Storage page as it is mounted: its lists are chosen in the left sidebar. */
@@ -419,9 +423,22 @@ describe("Storage", () => {
     await page.settle(80);
     await expand("r2", "d1");
     expect(storageMenu().content.items.map((row) => row.children?.map((child) => child.label))).toEqual([["media"], ["shop"], undefined, undefined]);
+    expect(storageMenu().content.items.slice(0, 2).map((row) => row.children?.[0].icon)).toEqual(["Folder", storageMenu().content.items[1].icon]);
     await choose("r2:media");
-    expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
+    expect(fileIds()).toEqual(["2026/", "logo.svg"]);
     expect(storageMenu().content.selected).toEqual(["r2:media"]);
+    // The page read the bucket's folders: they are there when its row is opened, and lead into it.
+    const asked = page.calls.length;
+    await expand("r2", "d1", "r2:media");
+    expect(page.calls.length).toBe(asked);
+    expect(storageMenu().content.items[0].children?.[0].children?.map((row) => [row.id, row.label])).toEqual([["r2:media/2026/", "2026"]]);
+    await choose("r2:media/2026/");
+    expect(fileIds()).toEqual(["2026/a b.png"]);
+    expect(storageMenu().content.selected).toEqual(["r2:media/2026/"]);
+    await expand("r2", "d1", "r2:media", "r2:media/2026/");
+    expect(storageMenu().content.items[0].children?.[0].children?.[0].children?.map((row) => row.label)).toEqual(["No folders"]);
+    await expand("r2", "d1");
+    expect(storageMenu().content.selected).toEqual(["r2:media"]); // the nearest row that shows
     await choose("d1:d1");
     expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
     expect(storageMenu().content.selected).toEqual(["d1:d1"]);
@@ -473,21 +490,55 @@ describe("Storage", () => {
       await page.settle(200);
     };
 
-    it("goes into a folder and back, shows a file's address, and deletes it after asking", async () => {
+    const act2 = async (id: string, type: "dblclick" | "contextmenu", scope = ".comp-file-table [data-rp-id=\"" + id + "\"]") => {
+      await act(async () => { page.container.querySelector(scope)!.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); });
+      await page.settle(20);
+    };
+    const pick = async (label: string) => page.click([...document.querySelectorAll<HTMLElement>(".comp-context-menu button, .comp-context-menu [role=menuitem], [class*=context-menu] button")].find((item) => item.textContent?.trim().startsWith(label)));
+
+    it("goes into a folder and back, copies a file's address, and deletes it after asking", async () => {
+      const copied: string[] = [];
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
       await openFiles();
-      expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
-      expect(page.has("Delete", page.row("2026/"))).toBe(false);
-      await page.click(page.row("2026/").querySelector("td"));
+      expect(fileIds()).toEqual(["2026/", "logo.svg"]);
+      await act2("2026/", "dblclick");
       expect(page.last("listObjects")).toEqual({ bucket: "media", prefix: "2026/" });
-      expect(page.rowIds()).toEqual(["2026/a b.png"]); // not the empty object that stands for the folder
-      await page.press("Open", page.row("2026/a b.png"));
-      expect(page.drawer()!.textContent).toContain("https://files.example.com/2026/a%20b.png");
-      expect(page.drawer()!.textContent).toContain("2.0 KB");
-      await page.press("Delete", page.row("2026/a b.png"));
+      expect(fileIds()).toEqual(["2026/a b.png"]); // not the empty object that stands for the folder
+      await act2("2026/a b.png", "contextmenu");
+      await pick("Copy public address");
+      expect(copied).toEqual(["https://files.example.com/2026/a%20b.png"]);
+      await act2("2026/a b.png", "dblclick");
+      expect(page.container.textContent).toContain("Extension");
+      await act2("2026/a b.png", "contextmenu");
+      await pick("Delete");
       await confirm();
       expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/a b.png"] });
-      await page.press("media");
-      expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
+      await page.press("root");
+      expect(fileIds()).toEqual(["2026/", "logo.svg"]);
+    });
+
+    it("deletes a folder with all that is in it, and says how much that is", async () => {
+      await openFiles();
+      await act2("2026/", "contextmenu");
+      await pick("Delete");
+      expect(document.querySelector(".comp-cloudflare-confirm-modal")!.textContent).toContain("Delete 2 files, with everything in the folders, from media?");
+      expect(page.names()).not.toContain("deleteObjects");
+      await confirm();
+      expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/", "2026/a b.png"] });
+    });
+
+    it("makes a folder that lasts with its first file", async () => {
+      await openFiles({ listObjects: ({ prefix }) => (prefix ? { objects: [], folders: [] } : { objects: [], folders: ["2026/"] }), "@rightplace/cloudflare-core.prepareUploads": () => ({ files: [{ artifactId: "x", name: "a.txt", bytes: 1 }], refused: [] }) });
+      await page.press("New folder");
+      const name = page.container.querySelector<HTMLInputElement>(".comp-file-table__body input, .comp-file-table tbody input, .comp-file-table [data-create] input") ?? [...page.container.querySelectorAll<HTMLInputElement>(".comp-file-table input")].find((input) => input.value === "New Folder")!;
+      await page.type(name, "photos");
+      await act(async () => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      await page.settle(40);
+      expect(page.container.textContent).toContain("Upload a file to keep this folder");
+      await page.press("Upload");
+      expect(uploads().map((u) => u.key)).toEqual(["photos/a.txt"]);
+      await page.press("root");
+      expect(fileIds()).toEqual(["2026/", "photos/"]);
     });
 
     const uploads = () => page.calls.filter((c) => c.method === "@rightplace/cloudflare-core.uploadPrepared").map((c) => c.params);

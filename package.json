@@ -10,6 +10,7 @@
   "dependencies": {
     "@rightplace/applet-sdk": "link:../../rightplace-project/apps/rightplace-applet-sdk",
     "@rightplace/db-table": "link:../../rightplace-project/packages/db-table",
+    "@rightplace/file-navigator": "link:../../rightplace-project/packages/file-navigator",
     "@rightplace/smart-table": "link:../../rightplace-project/packages/smart-table",
     "@rightplace/ui": "link:../../rightplace-project/packages/ui",
     "lucide-react": "0.563.0",

@@ -3,7 +3,7 @@
 // menu stays while the user moves between them. Pure: `CloudflareFrame` owns the state.
 //
 // Storage is one module with four menus of its own: R2, D1, KV and Hyperdrive. R2, D1 and
-// Hyperdrive open to their buckets, databases and configs; KV has too many for that. A bucket opens its files.
+// Hyperdrive open to their buckets, databases and configs; KV has too many for that. A bucket opens to its folders.
 
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
 
@@ -31,8 +31,8 @@ export const CLOUDFLARE_MODULES: readonly CloudflareModule[] = [
 
 export type StorageSection = "r2" | "d1" | "kv" | "hyperdrive";
 
-/** Where the Storage page is: a whole list, or one item of it. */
-export interface StoragePlace { section: StorageSection; item?: string; label?: string }
+/** Where the Storage page is: a whole list, one item of it, or a folder in a bucket (`2026/12/`). */
+export interface StoragePlace { section: StorageSection; item?: string; label?: string; folder?: string }
 
 export interface StorageChild { id: string; label: string }
 export type StorageChildren = Partial<Record<StorageSection, StorageChild[]>>;
@@ -43,7 +43,7 @@ export const STORAGE_SECTIONS: ReadonlyArray<{
   children?: { icon: string; method: string; read: (row: Record<string, unknown>) => StorageChild };
 }> = [
   { id: "r2", label: "R2", icon: "Archive", children: { icon: "Folder", method: "listBuckets", read: (b) => ({ id: String(b.name), label: String(b.name) }) } },
-  { id: "d1", label: "D1", icon: "Database", children: { icon: "Table2", method: "listD1Databases", read: (d) => ({ id: String(d.uuid), label: String(d.name) }) } },
+  { id: "d1", label: "D1", icon: "Database", children: { icon: "Database", method: "listD1Databases", read: (d) => ({ id: String(d.uuid), label: String(d.name) }) } },
   { id: "kv", label: "KV", icon: "Key" },
   { id: "hyperdrive", label: "Hyperdrive", icon: "Gauge", children: { icon: "Plug", method: "listHyperdriveConfigs", read: (c) => ({ id: String(c.id), label: String(c.name) }) } },
 ];
@@ -52,29 +52,65 @@ export const STORAGE_SECTIONS: ReadonlyArray<{
 const MOST_CHILDREN = 100;
 
 export interface StorageMenu {
-  expanded: StorageSection[];
+  /** Ids of rows, as in `loading` and `failed`. */
+  expanded: string[];
   children: StorageChildren;
-  loading: StorageSection[];
+  /** The folders in a bucket's row or a folder's, by the id of that row: `2026/`, `2026/12/`. */
+  folders: Record<string, string[]>;
+  loading: string[];
   /** Lists that could not be read. */
-  failed: StorageSection[];
+  failed: string[];
 }
-export const EMPTY_STORAGE_MENU: StorageMenu = { expanded: [], children: {}, loading: [], failed: [] };
+export const EMPTY_STORAGE_MENU: StorageMenu = { expanded: [], children: {}, folders: {}, loading: [], failed: [] };
 
-const rowId = (place: StoragePlace) => (place.item === undefined ? place.section : `${place.section}:${place.item}`);
+/** `r2`, `r2:media`, `r2:media/2026/12/`: a bucket's name has no slash. */
+export const rowId = ({ section, item, folder }: StoragePlace) => (item === undefined ? section : `${section}:${item}${folder ? `/${folder}` : ""}`);
+
+const note = (id: string, label: string): SidebarItem => ({ id, label, muted: true, icon: "Info" });
+const folderName = (folder: string) => folder.split("/").at(-2) || folder;
+
+/** A bucket, or a folder in it. Without `children` its folders were not read yet. */
+function folderRow(bucket: string, folder: string, menu: StorageMenu): SidebarItem {
+  const id = rowId({ section: "r2", item: bucket, folder });
+  const known = menu.folders[id];
+  return {
+    id, label: folder ? folderName(folder) : bucket, icon: "Folder", kind: "group",
+    ...(menu.failed.includes(id) ? { children: [note(`note:${id}`, "Could not be read")] }
+      : known && {
+        children: known.length === 0 ? [note(`note:${id}`, "No folders")] : [
+          ...known.slice(0, MOST_CHILDREN).map((next) => folderRow(bucket, next, menu)),
+          ...(known.length > MOST_CHILDREN ? [note(`note:${id}`, `${known.length - MOST_CHILDREN} more in the list`)] : []),
+        ],
+      }),
+  };
+}
+
+/** The row that stands for the place: its own, or the nearest one above it that the menu shows. */
+function shownRow(place: StoragePlace, menu: StorageMenu): string {
+  let at: string = place.section;
+  if (place.item === undefined || !menu.expanded.includes(at) || !menu.children[place.section]?.slice(0, MOST_CHILDREN).some((child) => child.id === place.item)) return at;
+  at = rowId({ section: place.section, item: place.item });
+  let folder = "";
+  for (const part of (place.folder ?? "").split("/").filter(Boolean)) {
+    folder += `${part}/`;
+    if (!menu.expanded.includes(at) || !menu.folders[at]?.slice(0, MOST_CHILDREN).includes(folder)) break;
+    at = rowId({ section: "r2", item: place.item, folder });
+  }
+  return at;
+}
 
 export type ConnectionState = "loading" | "none" | "assigned" | "error";
 
 function storageItem({ id, label, icon, children }: (typeof STORAGE_SECTIONS)[number], menu: StorageMenu): SidebarItem {
   if (!children) return { id, label, icon };
   const known = menu.children[id];
-  const note = (text: string): SidebarItem[] => [{ id: `${id}/note`, label: text, muted: true, icon: "Info" }];
   return {
     id, label, icon, kind: "group",
-    ...(menu.failed.includes(id) ? { children: note("Could not be read") }
+    ...(menu.failed.includes(id) ? { children: [note(`${id}/note`, "Could not be read")] }
       : known && {
-        children: known.length === 0 ? note("None yet") : [
-          ...known.slice(0, MOST_CHILDREN).map((child) => ({ id: rowId({ section: id, item: child.id }), label: child.label, icon: children.icon })),
-          ...(known.length > MOST_CHILDREN ? note(`${known.length - MOST_CHILDREN} more in the list`) : []),
+        children: known.length === 0 ? [note(`${id}/note`, "None yet")] : [
+          ...known.slice(0, MOST_CHILDREN).map((child) => (id === "r2" ? folderRow(child.id, "", menu) : { id: rowId({ section: id, item: child.id }), label: child.label, icon: children.icon })),
+          ...(known.length > MOST_CHILDREN ? [note(`${id}/note`, `${known.length - MOST_CHILDREN} more in the list`)] : []),
         ],
       }),
   };
@@ -89,9 +125,6 @@ export function cloudflareSidebarModel(input: {
 }): SidebarModel {
   const { activeSlug, connection, storage = EMPTY_STORAGE_MENU, place } = input;
   const onStorage = activeSlug === STORAGE_SLUG;
-  // An item the menu does not show (a KV namespace, a closed parent) is marked by its parent.
-  const shown = place && place.item !== undefined && storage.expanded.includes(place.section)
-    && storage.children[place.section]?.slice(0, MOST_CHILDREN).some((child) => child.id === place.item);
   return {
     title: input.title || "Cloudflare",
     icon: "Cloud",
@@ -117,7 +150,7 @@ export function cloudflareSidebarModel(input: {
         content: {
           type: "tree",
           id: STORAGE_BLOCK,
-          selected: onStorage && place ? [shown ? rowId(place) : place.section] : [],
+          selected: onStorage && place ? [shownRow(place, storage)] : [],
           expanded: storage.expanded,
           loading: storage.loading,
           items: STORAGE_SECTIONS.map((section) => storageItem(section, storage)),
@@ -133,8 +166,9 @@ export function storagePlaceOf(id: string, children: StorageChildren): StoragePl
   const section = STORAGE_SECTIONS.find((s) => s.id === (at < 0 ? id : id.slice(0, at)))?.id;
   if (!section) return null;
   if (at < 0 || id[at] === "/") return { section };
-  const item = id.slice(at + 1);
-  return { section, item, label: children[section]?.find((child) => child.id === item)?.label ?? item };
+  const [item, ...inside] = section === "r2" ? id.slice(at + 1).split("/") : [id.slice(at + 1)];
+  const folder = inside.join("/");
+  return { section, item, label: children[section]?.find((child) => child.id === item)?.label ?? item, ...(folder && { folder }) };
 }
 
 const modulePath = (slug: string, resourceId: string) => `/tab/applet/@rightplace/${slug}/${resourceId}`;
@@ -148,7 +182,7 @@ export function cloudflareRowRequest(blockId: string, id: string, resourceId: st
 }
 
 /** What one page hands the next (`seed`), or keeps for itself while its tab is hidden (`carry`). */
-export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null }
+export interface Handover { storageMenu?: { expanded: StorageSection[]; children: StorageChildren }; place?: StoragePlace | null }
 
 /** The menu with this list open: whoever goes to it from another page sees its items. */
 export function withOpen(menu: Handover["storageMenu"], section: StorageSection): Handover["storageMenu"] {
@@ -167,6 +201,6 @@ export function readHandover(value: unknown): Handover {
   const place = given.place;
   return {
     storageMenu: { expanded: Array.isArray(given.storageMenu?.expanded) ? given.storageMenu.expanded.filter(isSection) : [], children },
-    place: isSection(place?.section) ? { section: place.section, ...(typeof place.item === "string" && { item: place.item, label: typeof place.label === "string" ? place.label : place.item }) } : null,
+    place: isSection(place?.section) ? { section: place.section, ...(typeof place.item === "string" && { item: place.item, label: typeof place.label === "string" ? place.label : place.item }), ...(typeof place.folder === "string" && { folder: place.folder }) } : null,
   };
 }

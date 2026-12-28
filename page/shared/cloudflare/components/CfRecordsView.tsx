@@ -57,10 +57,6 @@ export interface CfRecordsViewProps<T> {
   onShown?: (item: { id: string; label: string } | null) => void;
   /** Another list this row leads to (a zone's records). */
   child?: { label: string; open: (row: T) => void };
-  /** A row that is a place of its own (a folder): opening it goes there, and it has no details. */
-  enter?: { is: (row: T) => boolean; go: (row: T) => void };
-  /** Rows without the button at their end. */
-  keeps?: (row: T) => boolean;
   /** Asked first, then run; the list is read again by the caller. */
   remove?: (row: T) => { title: string; message: string; run: () => Promise<void> };
   add?: { label: string; title: string; render: (done: () => void) => ReactNode };
@@ -83,7 +79,7 @@ export function CfRecordsView<T>(props: CfRecordsViewProps<T>) {
 
 function RecordsTable<T>({
   ctx, bem, rpType, resourceId, storageKey, viewLabel, icon, list, rowKey, rowLabel, columns, emptyText,
-  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail, request, onShown, editing, rowAction, rowClass, tools, bar, enter, keeps,
+  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail, request, onShown, editing, rowAction, rowClass, tools, bar,
 }: CfRecordsViewProps<T>) {
   const { rows } = list;
   const idOf = useCallback((row: T) => String(row[rowKey]), [rowKey]);
@@ -120,20 +116,17 @@ function RecordsTable<T>({
   }, [hydrated, asked, wantedId, setTarget]);
 
   // Cells are drawn by column definitions that stay the same between renders.
-  const actions = useRef({ child, remove, setRemoving, draft, rowAction, enter, keeps, rows });
-  actions.current = { child, remove, setRemoving, draft, rowAction, enter, keeps, rows };
-  const enterable = useCallback((id: string) => actions.current.rows.find((row) => idOf(row) === id && actions.current.enter?.is(row)), [idOf]);
+  const actions = useRef({ child, remove, setRemoving, draft, rowAction });
+  actions.current = { child, remove, setRemoving, draft, rowAction };
   const shownTarget = useRef(target);
   shownTarget.current = target;
   const open = useCallback(
     (id: string) => {
-      const place = enterable(id);
-      if (place) return draft.guard(() => actions.current.enter?.go(place));
       const now = shownTarget.current;
       if (now && now !== "add" && now.id === id) return;
       draft.guard(() => setTarget({ id }));
     },
-    [draft, setTarget, enterable],
+    [draft, setTarget],
   );
   /** A cell was chosen: the drawer follows, unless it holds unsaved changes. */
   const follow = useCallback((id: string) => { if (!draft.isHeld()) setTarget({ id }); }, [draft, setTarget]);
@@ -143,8 +136,7 @@ function RecordsTable<T>({
     if (event.shiftKey || event.metaKey || event.ctrlKey || !(event.target instanceof Element)) return;
     if (event.target.closest("button, a, input, textarea, [role=button], [contenteditable=true]")) return;
     const id = event.target.closest<HTMLTableCellElement>("td[data-row-key]")?.dataset.rowKey;
-    if (id && enterable(id)) open(id);
-    else if (id && (!editing || shownTarget.current)) follow(id);
+    if (id && (!editing || shownTarget.current)) follow(id);
   };
 
   // The table also reports a new active cell when its rows were sorted or read again and another row
@@ -159,8 +151,8 @@ function RecordsTable<T>({
   const onActiveCell = useCallback((info: { rowKey: string } | null) => {
     if (!info || !movedByKey.current) return;
     movedByKey.current = false;
-    if ((!editable || shownTarget.current) && !enterable(info.rowKey)) follow(info.rowKey);
-  }, [follow, editable, enterable]);
+    if (!editable || shownTarget.current) follow(info.rowKey);
+  }, [follow, editable]);
 
   const openRow = useRef(open);
   openRow.current = open;
@@ -198,7 +190,6 @@ function RecordsTable<T>({
       hideable: false,
       editable: false,
       cell: ({ row }) => {
-        if (actions.current.keeps?.(row)) return null;
         const { label, icon: Icon } = actions.current.rowAction?.of(row) ?? { label: "Delete", icon: Trash2 };
         return (
           <button type="button" title={label} aria-label={label} className={`${bem}-delete-btn flex h-6 w-6 items-center justify-center rounded hover:bg-destructive/10`} onClick={(e) => { e.stopPropagation(); actOn(row); }}>
@@ -216,7 +207,7 @@ function RecordsTable<T>({
       const items: ContextMenuItem[] = [{ label: "Open", icon: PanelRight, onAction: () => open(idOf(row)) }];
       if (childLabel) items.push({ label: childLabel, icon, onAction: () => openChild(row) });
       const action = actions.current.rowAction?.of(row) ?? { label: "Delete", icon: Trash2 };
-      if (removable && !actions.current.keeps?.(row)) items.push({ ...action, danger: action.icon === Trash2, onAction: () => actOn(row) });
+      if (removable) items.push({ ...action, danger: action.icon === Trash2, onAction: () => actOn(row) });
       return items;
     },
     [rows, idOf, open, childLabel, icon, openChild, removable, actOn],

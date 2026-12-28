@@ -1,38 +1,34 @@
-// The files of one R2 bucket, folder by folder: look, upload, copy the public address, delete.
+// The files of one R2 bucket, in the file table WordPress Files and Local Folder have: look, go into folders, upload,
+// copy the public address, delete. R2 has no folders of its own: a folder is what files have before a slash.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import { Button, Modal } from "@rightplace/ui";
-import { Check, Copy, Files, Folder, Loader2, Upload, X } from "lucide-react";
-import { CfDetails, CfFacts, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
-import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
-import { dateColumn, formatDate, numberColumn, textColumn, DASH } from "../../cloudflare/components/columns.js";
+import { FileTable, type FileNode, type FileTableViewMode } from "@rightplace/file-navigator";
+import { Button, ContextMenu, Modal, RemoteMedia, registerRemoteMediaAcquire, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
+import { Check, Copy, FolderOpen, FolderPlus, Info, Link, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { CfTableSkeleton } from "../../cloudflare/components/CfSkeleton.js";
+import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
 import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
 import type { CfMethods } from "../../cloudflare/components/useCfMethods.js";
-import type { DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
 import { useR2Upload, type UploadState } from "../../cloudflare/components/useR2Upload.js";
-import { addressOf, rowsOf, sizeOf, stepsOf, type R2Address, type R2Folder, type R2Row } from "../../cloudflare/lib/r2Files.js";
+import { addressOf, folderNameProblem, isPicture, lastPart, rowsOf, treeOf, type R2Address, type R2Folder, type R2Row } from "../../cloudflare/lib/r2Files.js";
+import { loadKept, saveKept } from "../../cloudflare/lib/tablePersistence.js";
 
 const ST = "@rightplace/cloudflare-storage";
 const BEM = "comp-cloudflare-storage";
 /** The page stops at this many entries of one folder and says so. */
 const MOST = 5000;
+/** A folder with more files than this is not deleted in one go. */
+const MOST_DELETED = 1000;
+const HEADER_BUTTON = "flex size-7 items-center justify-center rounded-md hover:bg-foreground/[0.06] disabled:opacity-70";
+const COLUMNS = [{ name: "Name", width: 340 }, { name: "Type" }, { name: "Size" }, { name: "Modified" }];
 
-const COLUMNS = [
-  textColumn<R2Row>("name", "Name", (f) => f.name, {
-    width: 340, minWidth: 180,
-    cell: ({ row }) => (row.folder ? <span className="inline-flex items-center gap-1.5"><Folder size={13} className="shrink-0 opacity-70" />{row.name}</span> : row.name),
-  }),
-  numberColumn<R2Row>("size", "Size", (f) => f.size, { cell: ({ row }) => (row.folder ? DASH : sizeOf(row.size)) }),
-  textColumn<R2Row>("type", "Type", (f) => (f.folder ? "Folder" : f.contentType), { width: 160 }),
-  dateColumn<R2Row>("modified", "Modified", (f) => f.modified),
-];
-
-export function R2Files({ ctx, resourceId, call, bucket, busy, runAction, guard, clearError }: {
-  ctx: AppletCtx; resourceId: string; call: CfMethods["call"]; bucket: string; busy: boolean;
-  runAction: (fn: () => Promise<void>) => Promise<void>; guard: DraftGuard; clearError: () => void;
+export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, runAction, onFolder, onFolders }: {
+  ctx: AppletCtx; resourceId: string; call: CfMethods["call"]; bucket: string; folder: string; busy: boolean;
+  runAction: (fn: () => Promise<void>) => Promise<void>; onFolder: (folder: string) => void;
+  /** The folders of an open folder were read. */
+  onFolders: (bucket: string, folder: string, folders: string[]) => void;
 }) {
-  const [prefix, setPrefix] = useState("");
   const load = useMemo(() => async () => {
     const all: R2Row[] = [];
     let cursor: string | undefined;
@@ -47,76 +43,145 @@ export function R2Files({ ctx, resourceId, call, bucket, busy, runAction, guard,
   const { data: addresses } = useCfDetail(ctx, useCallback(async () => (await call<{ addresses: R2Address[] }>(`${ST}.listBucketAddresses`, { bucket })).addresses, [call, bucket]));
   const upload = useR2Upload(ctx, call, bucket, prefix, files.reload);
   const addressFor = (key: string) => addressOf(addresses ?? [], key);
-  const go = (next: string) => guard.guard(() => { clearError(); setPrefix(next); });
+
+  useEffect(() => {
+    if (files.ready && !files.error) onFolders(bucket, prefix, files.rows.filter((row) => row.folder).map((row) => row.key));
+  }, [files.ready, files.error, files.rows, bucket, prefix, onFolders]);
+
+  // Folders made here that hold nothing yet: R2 knows of them with their first file.
+  const [made, setMade] = useState<string[]>([]);
+  const rows = useMemo(() => {
+    const there = new Set(files.rows.map((row) => row.key));
+    const more = made.filter((key) => key !== prefix && key.startsWith(prefix) && !key.slice(prefix.length, -1).includes("/") && !there.has(key));
+    return [...files.rows, ...more.map((key) => ({ key, name: lastPart(key), folder: true }))];
+  }, [files.rows, made, prefix]);
+
+  // The folder read last stays until the next one is there.
+  const shown = useRef<{ prefix: string; rows: R2Row[] } | null>(null);
+  if (files.ready) shown.current = { prefix, rows };
+  const { root, open } = useMemo(() => (shown.current ? treeOf(shown.current.prefix, shown.current.rows) : { root: [], open: null }), [files.ready, prefix, rows]);
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const [details, setDetails] = useState<string | null>(null);
+  const [creating, setCreating] = useState<{ type: "folder" } | null>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [removing, setRemoving] = useState<{ title: string; message: string; keys: string[] } | null>(null);
+  const { viewMode, gridSize, setView } = useView(ctx);
+  const dragOver = useDragOver(ctx);
+  usePictures(ctx);
+  useEffect(() => { setSelected([]); setDetails(null); setCreating(null); }, [prefix]);
+
+  /** Opens the panel under the row again, also one that was closed there. */
+  const showDetails = (id: string) => { setSelected([]); setDetails(id); setTimeout(() => setSelected([id])); };
+
+  const askRemove = (ids: string[]) => void runAction(async () => {
+    const keys: string[] = [];
+    for (const id of ids) {
+      if (!id.endsWith("/")) keys.push(id);
+      else keys.push(...(await keysIn(call, bucket, id, MOST_DELETED - keys.length)));
+      if (keys.length > MOST_DELETED) throw new Error(`These are more than ${MOST_DELETED} files. Delete the folders inside one by one.`);
+    }
+    const inFolders = ids.some((id) => id.endsWith("/"));
+    if (!keys.length) return setMade((now) => now.filter((key) => !ids.some((id) => key.startsWith(id)))); // only folders made here
+    setRemoving({
+      title: ids.length === 1 ? `Delete ${lastPart(ids[0])}` : `Delete ${ids.length} items`,
+      message: `Delete ${keys.length === 1 && !inFolders ? keys[0] : `${filesWord(keys.length)}${inFolders ? ", with everything in the folders," : ""}`} from ${bucket}? This cannot be undone.`,
+      keys,
+    });
+  });
+  const remove = (keys: string[]) => void runAction(async () => {
+    setRemoving(null);
+    const failed: Array<{ message: string }> = [];
+    try {
+      for (let at = 0; at < keys.length; at += 20) failed.push(...(await call<{ failed: Array<{ message: string }> }>(`${ST}.deleteObjects`, { bucket, keys: keys.slice(at, at + 20) })).failed);
+    } finally {
+      setSelected([]);
+      await files.reload();
+    }
+    if (failed.length) throw new Error(keys.length === 1 ? failed[0].message : `${failed.length} of ${filesWord(keys.length)} could not be deleted: ${failed[0].message}`);
+  });
+
+  const makeFolder = (name: string) => {
+    setCreating(null);
+    const problem = folderNameProblem(name);
+    if (problem) return void runAction(async () => { throw new Error(problem); });
+    const key = `${prefix}${name}/`;
+    setMade((now) => (now.includes(key) ? now : [...now, key]));
+    onFolder(key);
+  };
+
+  const copyItem = (label: string, icon: ContextMenuItem["icon"], text: string | null): ContextMenuItem => ({
+    label, icon, disabled: text === null, onAction: () => { setMenu(null); if (text !== null) void navigator.clipboard.writeText(text); },
+  });
+  const run = (action: () => void) => () => { setMenu(null); action(); };
+  const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
+  const at = (event: ReactMouseEvent, items: ContextMenuItem[]) => { event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, items }); };
+  const rowMenu = (node: FileNode, event: ReactMouseEvent) => {
+    // A row of the selection stands for all of it.
+    const ids = selected.includes(node.id) ? selected : [node.id];
+    if (ids !== selected) setSelected(ids);
+    const folder = node.type === "folder";
+    at(event, [
+      ...(ids.length > 1 ? [] : [
+        folder ? { label: "Open", icon: FolderOpen, onAction: run(() => onFolder(node.id)) } : { label: "Details", icon: Info, onAction: run(() => showDetails(node.id)) },
+        separator,
+        ...(folder ? [] : [copyItem(addresses?.length === 0 ? "Copy public address (none)" : "Copy public address", Link, addressFor(node.id))]),
+        copyItem("Copy path", Copy, node.id),
+        copyItem("Copy name", Copy, node.name),
+        separator,
+      ]),
+      { label: ids.length > 1 ? `Delete ${ids.length} items` : "Delete", icon: Trash2, danger: true, disabled: busy, onAction: run(() => askRemove(ids)) },
+    ]);
+  };
+  const sending = ["choosing", "asking", "sending"].includes(upload.state.step);
+  const emptyMenu = (event: ReactMouseEvent) => at(event, [
+    { label: "Upload files", icon: Upload, disabled: sending, onAction: run(() => void upload.start()) },
+    { label: "New folder", icon: FolderPlus, onAction: run(() => setCreating({ type: "folder" })) },
+    separator,
+    { label: "Refresh", icon: RefreshCw, onAction: run(() => void files.reload()) },
+  ]);
 
   return (
-    <div className={`${BEM}__files flex h-full min-h-0 flex-col`}>
-      {prefix && (
-        <nav aria-label="Folders" className={`${BEM}__path flex shrink-0 flex-wrap items-center gap-1 border-b-[0.5px] border-header-border px-3 py-1`}>
-          <Button size="sm" variant="ghost" onClick={() => go("")}>{bucket}</Button>
-          {stepsOf(prefix).map((step) => (
-            <span key={step.prefix} className="flex items-center gap-1">
-              <span className="opacity-70">/</span>
-              <Button size="sm" variant="ghost" disabled={step.prefix === prefix} onClick={() => go(step.prefix)}>{step.name}</Button>
-            </span>
-          ))}
-        </nav>
-      )}
+    <div className={`${BEM}__files relative flex h-full min-h-0 select-none flex-col`}>
+      {dragOver && <div className={`${BEM}__drop pointer-events-none absolute inset-0 z-50 border-2 border-primary/40`} />}
       {files.error && <p role="alert" className="mx-3 my-2 shrink-0 break-words rounded-md bg-destructive/10 px-3 py-2 text-destructive">{files.error}</p>}
-      <div className="min-h-0 flex-1">
-        <CfRecordsView<R2Row>
-          key={bucket}
-          ctx={ctx}
-          bem={`${BEM}__objects`}
-          rpType="cloudflare.r2-object"
-          resourceId={resourceId}
-          storageKey={`table:r2-files:${bucket}`}
-          viewLabel={files.rows.length >= MOST ? `First ${files.rows.length} files` : "All files"}
-          icon={Files}
-          list={files}
-          rowKey="key"
-          rowLabel={(f) => f.name}
-          columns={COLUMNS}
-          emptyText="No files here. Drop some, or press Upload."
-          busy={busy}
-          runAction={runAction}
-          draft={guard}
-          clearError={clearError}
-          onRefresh={() => void files.reload()}
-          enter={{ is: (f) => f.folder, go: (f) => go(f.key) }}
-          keeps={(f) => f.folder}
-          remove={(f) => ({
-            title: `Delete ${f.name}`,
-            message: `Delete ${f.key} from ${bucket}? This cannot be undone.`,
-            run: async () => {
-              const { failed } = await call<{ failed: Array<{ message: string }> }>(`${ST}.deleteObjects`, { bucket, keys: [f.key] });
-              if (failed.length) throw new Error(failed[0].message);
-              await files.reload();
-            },
-          })}
-          tools={
-            <Button size="sm" className={`${BEM}__upload gap-1.5`} disabled={["choosing", "asking", "sending"].includes(upload.state.step)} onClick={() => void upload.start()}>
-              <Upload size={14} /> Upload
-            </Button>
+      <UploadBar state={upload.state} error={upload.error} addressFor={addressFor} onDismiss={upload.dismiss} />
+      {files.rows.length >= MOST && <p className="shrink-0 border-b-[0.5px] border-header-border px-3 py-1.5 opacity-70">The first {files.rows.length} of this folder are shown.</p>}
+      {made.includes(prefix) && files.ready && !files.rows.length && <p className={`${BEM}__new-folder shrink-0 border-b-[0.5px] border-header-border px-3 py-1.5 opacity-70`}>Upload a file to keep this folder: R2 has no empty ones.</p>}
+      {shown.current ? (
+        <FileTable
+          node={open}
+          rootData={root}
+          rowAnchorSource={resourceId}
+          onNavigate={(node) => onFolder(node?.id ?? "")}
+          selected={selected}
+          onSelect={(ids) => { setSelected(ids); if (ids[0] !== details) setDetails(null); }}
+          multiSelect
+          onDoubleClick={(node) => showDetails(node.id)}
+          showInfoOnClick={details !== null}
+          onContextMenu={rowMenu}
+          onEmptyContextMenu={emptyMenu}
+          creating={creating}
+          onCreate={makeFolder}
+          onCreateCancel={() => setCreating(null)}
+          resolveFileUrl={(node) => (node.type === "file" && isPicture(node.name) ? addressFor(node.id) : null)}
+          renderThumbnail={({ src, alt, kind, className, onError }) => <RemoteMedia src={src} resourceId={resourceId} kind={kind} alt={alt} className={className} onError={onError && (() => onError())} />}
+          viewMode={viewMode}
+          onViewModeChange={(mode) => setView({ viewMode: mode })}
+          gridSize={gridSize}
+          onGridSizeChange={(size) => setView({ gridSize: size })}
+          headerActions={
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button type="button" className={`${BEM}__refresh ${HEADER_BUTTON}`} title="Refresh" aria-label="Refresh" onClick={() => void files.reload()}><RefreshCw className={`size-4 ${files.loading ? "animate-spin" : ""}`} /></button>
+              <button type="button" className={`${BEM}__new-folder-btn ${HEADER_BUTTON}`} title="New folder" aria-label="New folder" onClick={() => setCreating({ type: "folder" })}><FolderPlus className="size-4" /></button>
+              <Button size="sm" className={`${BEM}__upload ml-1 gap-1.5`} disabled={sending} onClick={() => void upload.start()}><Upload size={14} /> Upload</Button>
+            </div>
           }
-          bar={<UploadBar state={upload.state} error={upload.error} addressFor={addressFor} onDismiss={upload.dismiss} />}
-          renderDetail={(f, { askRemove }) => {
-            const address = addressFor(f.key);
-            return (
-              <CfDetails>
-                <CfSection title="File" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
-                  <CfFacts facts={[["Path", f.key], ["Size", sizeOf(f.size)], ["Type", f.contentType], ["Modified", formatDate(f.modified)], ["Storage class", f.storageClass]]} />
-                </CfSection>
-                <CfSection title="Public address" actions={address ? <CopyButton text={address} label="Copy address" /> : undefined}>
-                  {address
-                    ? <p className={`${BEM}__address select-text break-all`}>{address}</p>
-                    : <p className="opacity-70">{addresses ? "This bucket has no public address." : "The bucket's address could not be read yet."}</p>}
-                </CfSection>
-              </CfDetails>
-            );
-          }}
+          className="min-h-0 flex-1"
         />
-      </div>
+      ) : <div className="min-h-0 flex-1"><CfTableSkeleton columns={COLUMNS} label="Loading the files" /></div>}
+      <ContextMenu state={menu} onClose={() => setMenu(null)} />
+      {removing && <ConfirmModal title={removing.title} message={removing.message} busy={busy} onConfirm={() => remove(removing.keys)} onClose={() => setRemoving(null)} />}
       {upload.state.step === "asking" && (
         <Modal open onClose={upload.cancel} size="sm" className="comp-cloudflare-r2-replace">
           <Modal.Header>{upload.state.there.length === 1 ? "A file is there already" : `${upload.state.there.length} files are there already`}</Modal.Header>
@@ -138,6 +203,70 @@ export function R2Files({ ctx, resourceId, call, bucket, busy, runAction, guard,
 }
 
 const filesWord = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** Every file in a folder and in the folders inside; stops when there are more than `most`. */
+async function keysIn(call: CfMethods["call"], bucket: string, folder: string, most: number): Promise<string[]> {
+  const keys: string[] = [];
+  const todo = [folder];
+  while (todo.length && keys.length <= most) {
+    const prefix = todo.pop();
+    let cursor: string | undefined;
+    do {
+      const page: R2Folder = await call<R2Folder>(`${ST}.listObjects`, { bucket, prefix, ...(cursor && { cursor }) });
+      keys.push(...page.objects.map((one) => one.key));
+      todo.push(...page.folders);
+      cursor = page.cursor;
+    } while (cursor && keys.length <= most);
+  }
+  return keys;
+}
+
+/** List or pictures, and how large: kept for the Resource. */
+function useView(ctx: AppletCtx) {
+  const [view, set] = useState<{ viewMode: FileTableViewMode; gridSize: number }>({ viewMode: "table", gridSize: 100 });
+  const latest = useRef(view);
+  useEffect(() => {
+    let live = true;
+    loadKept(ctx, "r2-files").then((kept) => {
+      const { viewMode, gridSize } = (kept ?? {}) as { viewMode?: unknown; gridSize?: unknown };
+      if (!live) return;
+      latest.current = { viewMode: viewMode === "grid" ? "grid" : "table", gridSize: typeof gridSize === "number" ? Math.min(200, Math.max(60, gridSize)) : 100 };
+      set(latest.current);
+    }, () => {});
+    return () => { live = false; };
+  }, [ctx]);
+  const setView = (change: Partial<typeof view>) => {
+    latest.current = { ...latest.current, ...change };
+    set(latest.current);
+    void saveKept(ctx, "r2-files", latest.current).catch(() => {});
+  };
+  return { ...view, setView };
+}
+
+/** Files from the desktop are over the page. */
+function useDragOver(ctx: AppletCtx): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const enter = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) setOver(true); };
+    // Only leaving the page counts; moving between its elements also fires dragleave.
+    const leave = (event: DragEvent) => { if (event.relatedTarget === null) setOver(false); };
+    const end = () => setOver(false);
+    const stop = ctx.sdk?.drops?.on(end);
+    window.addEventListener("dragover", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", end);
+    return () => { stop?.(); window.removeEventListener("dragover", enter); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", end); };
+  }, [ctx]);
+  return over;
+}
+
+/** A page may show no picture from another address: they come through RightPlace's own store. */
+function usePictures(ctx: AppletCtx) {
+  useEffect(() => {
+    const media = ctx.sdk?.remoteMedia;
+    if (media && !(globalThis as { __rp?: { appletBrowserMode?: boolean } }).__rp?.appletBrowserMode) registerRemoteMediaAcquire((resourceId, url) => media.acquire(resourceId, url));
+  }, [ctx]);
+}
 
 function UploadBar({ state, error, addressFor, onDismiss }: { state: UploadState; error: string | null; addressFor: (key: string) => string | null; onDismiss: () => void }) {
   if (!error && state.step !== "choosing" && state.step !== "sending" && state.step !== "done") return null;
