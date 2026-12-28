@@ -12,7 +12,7 @@ mod cf;
 mod objects;
 
 use cf::{acct_path, cf_api, cf_api_all, cf_api_page, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
-use objects::{delete_objects, discard_uploads, list_bucket_addresses, list_objects, prepare_uploads, put_object, upload_prepared};
+use objects::{delete_objects, list_bucket_addresses, list_objects, put_object};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -27,9 +27,6 @@ rp_applet_guest::methods! {
     deleteObjects => delete_objects,
     listBucketAddresses => list_bucket_addresses,
     listObjects => list_objects,
-    prepareUploads => prepare_uploads,
-    uploadPrepared => upload_prepared,
-    discardUploads => discard_uploads,
     listD1Databases => list_d1_databases,
     createD1Database => create_d1_database,
     deleteD1Database => delete_d1_database,

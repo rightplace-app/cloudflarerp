@@ -1,10 +1,7 @@
 //! Files in an R2 bucket: uploaded with the connection the user already has, so no key is made.
-use crate::cf::{acct_path, cf_api, cf_api_page, enc, log_activity, plain_path, str_param, Req, R};
-use crate::APPLET_ID;
+use crate::cf::{acct_path, cf_api, cf_api_page, enc, log_activity, str_param, Req, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
-
-const LARGEST: u64 = 100 * 1024 * 1024;
 
 fn invalid<T>(message: &str) -> Result<T, MethodError> {
     Err(MethodError::invalid(message))
@@ -22,96 +19,10 @@ fn object_path(ctx: &Ctx, resource_id: &str, bucket: &str, key: &str) -> Result<
     acct_path(ctx, resource_id, &format!("r2/buckets/{}/objects/{}", enc(bucket), key_path(key)?))
 }
 
-fn with_identity(resource_id: &str, mut params: Value) -> Value {
-    params["resourceId"] = json!(resource_id);
-    params["appletId"] = json!(APPLET_ID);
-    params["manifestId"] = json!(APPLET_ID);
-    params
-}
-
-/// Uploads a file its caller lent: `leaseId` is a read lease of the calling method, which this one inherits. Core copies it
-/// into a file of this Applet and sends that. `upload` names the attempt.
+/// Uploads a file its caller lent: `leaseId` is a read lease of the calling method. The main Applet does it: Core keeps a file for
+/// sending only for the Applet that owns the Resource. `upload` names the attempt.
 pub fn put_object(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let (bucket, key) = (str_param(&params, "bucket")?, str_param(&params, "key")?);
-    let (lease, upload, content_type) = (str_param(&params, "leaseId")?, str_param(&params, "upload")?, str_param(&params, "contentType")?);
-    let path = object_path(ctx, &resource_id, &bucket, &key)?;
-    plain_path(&path)?;
-    let staged = stage(ctx, &resource_id, &lease, &format!("r2:{upload}"), key.rsplit('/').next().unwrap_or("file"))?;
-    send(ctx, &resource_id, &bucket, &key, &path, &content_type, &staged)
-}
-
-fn stage(ctx: &Ctx, resource_id: &str, lease: &str, operation: &str, name: &str) -> R {
-    Ok(ctx.op("files.stageUpload", with_identity(resource_id, json!({ "leaseId": lease, "operationId": operation, "fileName": name })))?)
-}
-
-fn release(ctx: &Ctx, artifact: &Value) {
-    let _ = ctx.op("files.releaseArtifact", json!({ "artifactId": artifact }));
-}
-
-/// Sends a staged file and lets go of it.
-fn send(ctx: &Ctx, resource_id: &str, bucket: &str, key: &str, path: &str, content_type: &str, staged: &Value) -> R {
-    let artifact = &staged["artifactId"];
-    let sent = if staged["byteLength"].as_u64().unwrap_or(0) > LARGEST {
-        Err(MethodError::coded("too_large", "Cloudflare takes files up to 100 MB this way"))
-    } else {
-        ctx.op("http.requestAuthedArtifact", with_identity(resource_id, json!({ "method": "PUT", "path": path, "headers": { "Content-Type": content_type }, "artifactId": artifact, "timeout": 300_000 }))).map_err(MethodError::from)
-    };
-    // It has done its work, or the next attempt brings it again.
-    release(ctx, artifact);
-    let answer = sent?;
-    let status = answer["status"].as_u64().unwrap_or(0);
-    let said: Value = serde_json::from_str(answer["body"].as_str().unwrap_or_default()).unwrap_or(Value::Null);
-    if answer["ok"] != json!(true) || said["success"] == json!(false) {
-        let message = said["errors"][0]["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("Cloudflare answered {status}"));
-        let code = match status { 401 | 403 => "sign_in_required", 404 => "bucket_not_found", 429 | 500..=599 => "try_later", _ => "refused" };
-        return Err(MethodError::coded(code, message));
-    }
-    log_activity(ctx, resource_id, &format!("Uploaded {key} to R2 bucket {bucket}"));
-    Ok(json!({ "key": key, "bytes": staged["byteLength"] }))
-}
-
-/// The files the person dropped on the page or picks now, copied for sending: `{files: [{artifactId, name, bytes}], refused: [{name,
-/// message}]}`. Each is sent by its own call, so the page can show how far it is.
-pub fn prepare_uploads(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let upload = str_param(&params, "upload")?;
-    let chosen = match params["receiptId"].as_str() {
-        Some(receipt) => ctx.op("localFs.claimDrop", json!({ "receiptId": receipt }))?,
-        None => ctx.op("localFs.pickFiles", json!({ "title": "Upload to R2" }))?,
-    };
-    let list = if chosen.is_array() { &chosen } else { &chosen["files"] };
-    let (mut files, mut refused) = (vec![], vec![]);
-    for (n, file) in list.as_array().into_iter().flatten().enumerate() {
-        let name = file["name"].as_str().or_else(|| file["path"].as_str()).unwrap_or("file").rsplit(['/', '\\']).next().unwrap_or("file").to_owned();
-        match stage(ctx, &resource_id, file["leaseId"].as_str().unwrap_or_default(), &format!("r2:{upload}:{n}"), &name) {
-            Ok(staged) if staged["byteLength"].as_u64().unwrap_or(0) > LARGEST => {
-                release(ctx, &staged["artifactId"]);
-                refused.push(json!({ "name": name, "message": "Larger than 100 MB, the most Cloudflare takes this way" }));
-            }
-            Ok(staged) => files.push(json!({ "artifactId": staged["artifactId"], "name": name, "bytes": staged["byteLength"] })),
-            Err(error) => refused.push(json!({ "name": name, "message": error.message })),
-        }
-    }
-    Ok(json!({ "files": files, "refused": refused }))
-}
-
-/// Sends one prepared file.
-pub fn upload_prepared(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let (bucket, key) = (str_param(&params, "bucket")?, str_param(&params, "key")?);
-    let (artifact, content_type) = (str_param(&params, "artifactId")?, str_param(&params, "contentType")?);
-    let path = object_path(ctx, &resource_id, &bucket, &key)?;
-    plain_path(&path)?;
-    send(ctx, &resource_id, &bucket, &key, &path, &content_type, &json!({ "artifactId": artifact, "byteLength": params["bytes"] }))
-}
-
-/// Lets go of prepared files that are not sent after all.
-pub fn discard_uploads(ctx: &Ctx, params: Value) -> R {
-    for artifact in params["artifactIds"].as_array().into_iter().flatten() {
-        release(ctx, artifact);
-    }
-    Ok(json!({ "ok": true }))
+    Ok(ctx.op("methods.invoke", json!({ "name": "@rightplace/cloudflare-core.uploadLent", "params": params }))?)
 }
 
 /// One folder of a bucket, 1000 entries at a time: `{objects, folders, cursor?}`. A folder is what stands before the next slash.
@@ -180,6 +91,7 @@ pub fn list_bucket_addresses(ctx: &Ctx, params: Value) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::APPLET_ID;
     use rp_applet_guest::testing::set_op_handler;
     use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -225,37 +137,7 @@ mod tests {
         (bucket, log)
     }
 
-    fn file(size: &str) -> Value {
-        json!({ "resourceId": "C1", "bucket": "site", "key": "2026/12/부산 1.jpg", "contentType": "image/jpeg", "upload": "u1", "leaseId": size })
-    }
 
-    #[test]
-    fn a_lent_file_goes_up_and_nothing_of_it_stays() {
-        let (bucket, log) = world(Rc::new(RefCell::new(200)));
-        assert_eq!(put_object(&ctx(), file("2000010")).unwrap(), json!({ "key": "2026/12/부산 1.jpg", "bytes": 2_000_010 }));
-        let (path, one) = bucket.borrow().iter().next().map(|(path, one)| (path.clone(), one.clone())).unwrap();
-        assert!(path.ends_with("accounts/acc/r2/buckets/site/objects/2026/12/%EB%B6%80%EC%82%B0%201.jpg"), "{path}");
-        assert_eq!(one, ("image/jpeg".to_owned(), 2_000_010));
-        assert_eq!(log.borrow()[log.borrow().len() - 2..], ["files.releaseArtifact", "Uploaded 2026/12/부산 1.jpg to R2 bucket site"]);
-    }
-
-    #[test]
-    fn what_is_wrong_is_said() {
-        let status = Rc::new(RefCell::new(200));
-        let (_, log) = world(status.clone());
-        let code = |params: Value| put_object(&ctx(), params).unwrap_err().code.unwrap_or_default();
-        assert_eq!((code(file("200000000")).as_str(), code(file("stale")).as_str()), ("too_large", "permission_denied"));
-        for key in ["../x.jpg", "/x.jpg", "a//b", ""] {
-            let mut params = file("30");
-            params["key"] = json!(key);
-            assert!(put_object(&ctx(), params).is_err(), "{key}");
-        }
-        for (answer, expected) in [(403, "sign_in_required"), (404, "bucket_not_found"), (503, "try_later"), (400, "refused")] {
-            *status.borrow_mut() = answer;
-            assert_eq!(code(file("30")), expected);
-            assert_eq!(log.borrow().last().unwrap(), "files.releaseArtifact");
-        }
-    }
 
     #[test]
     fn files_go_and_the_addresses_are_told() {
@@ -268,29 +150,6 @@ mod tests {
             { "url": "https://files.acme.test", "kind": "domain", "ready": true }, { "url": "https://new.acme.test", "kind": "domain", "ready": false }, { "url": "https://pub-1.r2.dev", "kind": "trial", "ready": true }]));
     }
 
-    #[test]
-    fn dropped_files_are_prepared_sent_one_by_one_or_let_go() {
-        let done: Rc<RefCell<Vec<String>>> = Default::default();
-        let log = done.clone();
-        set_op_handler(move |op, p| {
-            Ok::<_, (String, String)>(match op {
-                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
-                "localFs.claimDrop" => json!([{ "leaseId": "10", "name": "a b.png" }, { "leaseId": (LARGEST + 1).to_string(), "path": "/x/film.mov" }]),
-                "localFs.pickFiles" => Value::Null,
-                "files.stageUpload" => json!({ "artifactId": p["operationId"], "byteLength": p["leaseId"].as_str().unwrap().parse::<u64>().unwrap() }),
-                "files.releaseArtifact" => { log.borrow_mut().push(format!("release {}", p["artifactId"].as_str().unwrap())); Value::Null }
-                "http.requestAuthedArtifact" => { log.borrow_mut().push(format!("send {} as {}", p["artifactId"].as_str().unwrap(), p["path"].as_str().unwrap())); json!({ "status": 200, "ok": true, "body": "{\"success\":true}" }) }
-                _ => Value::Null,
-            })
-        });
-        let prepared = prepare_uploads(&ctx(), json!({ "resourceId": "C1", "upload": "u", "receiptId": "DROP" })).unwrap();
-        assert_eq!(prepared["files"], json!([{ "artifactId": "r2:u:0", "name": "a b.png", "bytes": 10 }]));
-        assert_eq!(prepared["refused"][0]["name"], "film.mov");
-        upload_prepared(&ctx(), json!({ "resourceId": "C1", "bucket": "media", "key": "2026/a b.png", "contentType": "image/png", "artifactId": "r2:u:0", "bytes": 10 })).unwrap();
-        discard_uploads(&ctx(), json!({ "artifactIds": ["r2:x:1"] })).unwrap();
-        assert_eq!(done.borrow()[..], ["release r2:u:1", "send r2:u:0 as accounts/acc/r2/buckets/media/objects/2026/a%20b.png", "release r2:u:0", "release r2:x:1"]);
-        assert_eq!(prepare_uploads(&ctx(), json!({ "resourceId": "C1", "upload": "u" })).unwrap(), json!({ "files": [], "refused": [] })); // the picker was closed
-    }
 
     #[test]
     fn a_folder_lists_its_files_its_folders_and_where_it_goes_on() {
@@ -310,5 +169,16 @@ mod tests {
         let out = list_objects(&ctx(), json!({ "resourceId": "C1", "bucket": "media", "prefix": "2026/" })).unwrap();
         assert_eq!((&out["folders"], &out["cursor"], &out["objects"][0]["contentType"]), (&json!(["2026/12/"]), &json!("next"), &json!("image/png")));
         assert_eq!(asked.borrow()[0], "accounts/acc/r2/buckets/media/objects?per_page=1000&delimiter=%2F&prefix=2026%2F");
+    }
+
+    #[test]
+    fn a_lent_file_is_sent_by_the_main_applet() {
+        let given = json!({ "resourceId": "C1", "bucket": "site", "key": "a.jpg", "contentType": "image/jpeg", "leaseId": "L", "upload": "u" });
+        let expected = given.clone();
+        set_op_handler(move |op, p| {
+            assert_eq!((op, &p["name"], &p["params"]), ("methods.invoke", &json!("@rightplace/cloudflare-core.uploadLent"), &expected));
+            Err::<Value, _>(("too_large".to_owned(), "no".to_owned()))
+        });
+        assert_eq!(put_object(&ctx(), given).unwrap_err().code.as_deref(), Some("too_large")); // the code goes through to the caller
     }
 }

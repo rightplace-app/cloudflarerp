@@ -257,9 +257,9 @@ describe("Storage", () => {
       : { objects: [{ key: "logo.svg", size: 900, contentType: "image/svg+xml" }], folders: ["2026/"] }),
     listBucketAddresses: () => ({ addresses: [{ url: "https://pub-1.r2.dev", kind: "trial", ready: true }, { url: "https://files.example.com", kind: "domain", ready: true }] }),
     deleteObjects: ({ keys }) => ({ deleted: keys, failed: [] }),
-    prepareUploads: () => ({ files: [{ artifactId: "x1", name: "new.pdf", bytes: 5 }, { artifactId: "x2", name: "logo.svg", bytes: 6 }], refused: [{ name: "film.mov", message: "Larger than 100 MB" }] }),
-    uploadPrepared: () => ({}),
-    discardUploads: () => ({ ok: true }),
+    "@rightplace/cloudflare-core.prepareUploads": () => ({ files: [{ artifactId: "x1", name: "new.pdf", bytes: 5 }, { artifactId: "x2", name: "logo.svg", bytes: 6 }], refused: [{ name: "film.mov", message: "Larger than 100 MB" }] }),
+    "@rightplace/cloudflare-core.uploadPrepared": () => ({}),
+    "@rightplace/cloudflare-core.discardUploads": () => ({ ok: true }),
     listD1Databases: () => [{ uuid: "d1", name: "shop", num_tables: 4, file_size: 40960 }],
     createD1Database: () => ({}),
     deleteD1Database: () => ({}),
@@ -490,11 +490,11 @@ describe("Storage", () => {
       expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
     });
 
-    const uploads = () => page.calls.filter((c) => c.method === "uploadPrepared").map((c) => c.params);
+    const uploads = () => page.calls.filter((c) => c.method === "@rightplace/cloudflare-core.uploadPrepared").map((c) => c.params);
     it("uploads dropped files one by one, asks before it replaces, and names what was refused", async () => {
       await openFiles();
       await page.drop("DROP", ["new.pdf", "logo.svg", "film.mov"]);
-      expect(page.calls.find((c) => c.method === "prepareUploads")).toMatchObject({ params: { receiptId: "DROP" }, options: { fileSources: [{ kind: "native-drop", receiptId: "DROP" }] } });
+      expect(page.calls.find((c) => c.method === "@rightplace/cloudflare-core.prepareUploads")).toMatchObject({ params: { receiptId: "DROP" }, options: { fileSources: [{ kind: "native-drop", receiptId: "DROP" }] } });
       const ask = document.querySelector(".comp-cloudflare-r2-replace")!;
       expect(ask.querySelector("ul")!.textContent).toBe("logo.svg");
       expect(uploads()).toEqual([]);
@@ -513,15 +513,15 @@ describe("Storage", () => {
       await page.press("Upload");
       await page.press("Upload only the other 1");
       expect(uploads().map((u) => u.key)).toEqual(["new.pdf"]);
-      expect(page.last("discardUploads")).toEqual({ artifactIds: ["x2"] });
+      expect(page.last("@rightplace/cloudflare-core.discardUploads")).toEqual({ artifactIds: ["x2"] });
       await page.press("Upload");
       await page.press("Cancel", document.querySelector(".comp-cloudflare-r2-replace")!);
-      expect(page.last("discardUploads")).toEqual({ artifactIds: ["x1", "x2"] });
+      expect(page.last("@rightplace/cloudflare-core.discardUploads")).toEqual({ artifactIds: ["x1", "x2"] });
       expect(uploads()).toHaveLength(1);
     });
 
     it("goes on after a file that failed, and does nothing when the picker is closed or a folder is dropped", async () => {
-      await openFiles({ prepareUploads: () => ({ files: [{ artifactId: "a", name: "a.txt", bytes: 1 }, { artifactId: "b", name: "b.txt", bytes: 1 }], refused: [] }), uploadPrepared: ({ key }) => { if (key === "a.txt") throw new Error("Quota exceeded"); return {}; } });
+      await openFiles({ "@rightplace/cloudflare-core.prepareUploads": () => ({ files: [{ artifactId: "a", name: "a.txt", bytes: 1 }, { artifactId: "b", name: "b.txt", bytes: 1 }], refused: [] }), "@rightplace/cloudflare-core.uploadPrepared": ({ key }) => { if (key === "a.txt") throw new Error("Quota exceeded"); return {}; } });
       await page.press("Upload");
       expect(page.container.textContent).toContain("1 file uploaded");
       expect(page.container.textContent).toContain("a.txt: Quota exceeded");

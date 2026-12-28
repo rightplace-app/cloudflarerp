@@ -57,7 +57,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
         // They add something new that nothing uses yet.
         "createBucket", "createD1Database", "createKvNamespace", "createHyperdriveConfig", "createTunnel", "createQueue",
         // Sends a file another Applet lends for the length of its call: run later, the file is gone.
-        "putObject",
+        "putObject", "uploadLent",
         // They read a bucket, or only touch copies on this computer of files the person picks.
         "listObjects", "prepareUploads", "discardUploads",
     ];
@@ -90,7 +90,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (29, 51, 1));
+    assert_eq!((asking, free, checks), (29, 52, 1));
 }
 
 #[test]

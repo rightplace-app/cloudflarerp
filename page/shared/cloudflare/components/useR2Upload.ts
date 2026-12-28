@@ -7,6 +7,8 @@ import { contentTypeOf, type R2Folder } from "../lib/r2Files.js";
 import type { CfMethods } from "./useCfMethods.js";
 
 const ST = "@rightplace/cloudflare-storage";
+/** Core keeps files for sending only for the Applet that owns the Resource. */
+const CORE = "@rightplace/cloudflare-core";
 interface Prepared { artifactId: string; name: string; bytes: number }
 interface Refused { name: string; message: string }
 
@@ -26,7 +28,7 @@ export function useR2Upload(ctx: AppletCtx, call: CfMethods["call"], bucket: str
   where.current = { prefix, onSent };
 
   const discard = useCallback((files: Prepared[]) => {
-    if (files.length) void call(`${ST}.discardUploads`, { artifactIds: files.map((f) => f.artifactId) }).catch(() => {});
+    if (files.length) void call(`${CORE}.discardUploads`, { artifactIds: files.map((f) => f.artifactId) }).catch(() => {});
   }, [call]);
 
   const send = useCallback(async (files: Prepared[], refused: Refused[], to: string) => {
@@ -36,7 +38,7 @@ export function useR2Upload(ctx: AppletCtx, call: CfMethods["call"], bucket: str
       setState({ step: "sending", name: file.name, at: i + 1, of: files.length });
       const key = `${to}${file.name}`;
       try {
-        await call(`${ST}.uploadPrepared`, { bucket, key, contentType: contentTypeOf(file.name), artifactId: file.artifactId, bytes: file.bytes });
+        await call(`${CORE}.uploadPrepared`, { bucket, key, contentType: contentTypeOf(file.name), artifactId: file.artifactId, bytes: file.bytes });
         keys.push(key);
       } catch (e) {
         failed.push({ name: file.name, message: cfErrorMessage(e) });
@@ -56,7 +58,7 @@ export function useR2Upload(ctx: AppletCtx, call: CfMethods["call"], bucket: str
     const to = where.current.prefix; // the folder may be left while files are chosen
     try {
       const { files, refused } = await call<{ files: Prepared[]; refused: Refused[] }>(
-        `${ST}.prepareUploads`, { upload: crypto.randomUUID(), ...(receiptId && { receiptId }) }, receiptId ? { fileSources: [{ kind: "native-drop", receiptId }] } : undefined,
+        `${CORE}.prepareUploads`, { upload: crypto.randomUUID(), ...(receiptId && { receiptId }) }, receiptId ? { fileSources: [{ kind: "native-drop", receiptId }] } : undefined,
       );
       if (!files.length) {
         setState(refused.length ? { step: "done", keys: [], refused } : { step: "idle" });

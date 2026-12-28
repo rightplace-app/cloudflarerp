@@ -15,6 +15,8 @@
 //! Settings owns authorization. This module consumes its selected connection.
 
 mod approval;
+mod uploads;
+use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared};
 mod cf;
 mod js;
 mod sql;
@@ -40,6 +42,10 @@ rp_applet_guest::methods! {
     scanCapabilities => scan_capabilities_method,
     getCapabilities => get_capabilities,
     apiRequest => api_request,
+    uploadLent => upload_lent,
+    prepareUploads => prepare_uploads,
+    uploadPrepared => upload_prepared,
+    discardUploads => discard_uploads,
     checkApproval => check_approval,
 }
 

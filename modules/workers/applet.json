@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-workers",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "name": "Cloudflare Workers",
   "author": "RightPlace Team",
   "icon": "Zap",

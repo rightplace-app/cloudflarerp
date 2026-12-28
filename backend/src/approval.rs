@@ -829,6 +829,7 @@ fn question(call: &Call, method: &str) -> Q {
     match (applet.trim_start_matches("@rightplace/cloudflare-"), verb) {
         ("core", "apiRequest") => api_request(call),
         ("core", "setAccount") => set_account(call),
+        ("core", "uploadPrepared") => storage(verb, call),
         ("dns", "createDnsRecord") => create_record(call),
         ("dns", "updateDnsRecord") => update_record(call),
         ("dns", "deleteDnsRecord") => delete_record(call),
@@ -836,7 +837,7 @@ fn question(call: &Call, method: &str) -> Q {
         ("dns", "updateZoneSetting") => zone_setting(call),
         ("dns", "purgeCache") => purge(call),
         ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),
-        ("storage", "deleteBucket" | "deleteObjects" | "uploadPrepared" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
+        ("storage", "deleteBucket" | "deleteObjects" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
         ("tunnels", "updateTunnelConfig" | "deleteTunnel") => tunnel(verb, call),
         ("workers", "putWorkerSecret" | "deleteWorkerSecret" | "deleteQueue") => worker(verb, call),
         // A marked method that is not here is a mistake of ours: it must not run unseen.
