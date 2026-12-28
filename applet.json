@@ -357,6 +357,42 @@
       ]
     },
     {
+      "name": "@rightplace/cloudflare-core.getCapabilities",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "What the last scan found this connection may use. Reads no Cloudflare data; scanCapabilities scans again.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "capabilities": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "capabilities"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
       "name": "@rightplace/cloudflare-core.apiRequest",
       "category": "content",
       "permission": "cloudflare:write",

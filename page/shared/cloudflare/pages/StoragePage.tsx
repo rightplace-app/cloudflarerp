@@ -62,6 +62,22 @@ function expiry(key: CfKvKey): string {
   return key.expiration ? new Date(key.expiration * 1000).toISOString() : "";
 }
 
+interface KeyPage { keys: CfKvKey[]; cursor?: string }
+
+/** Keys come 1000 at a time. A namespace can hold millions, so the page stops at this many and says so. */
+const MOST_KEYS = 10_000;
+
+async function allKeys(read: (cursor?: string) => Promise<KeyPage>): Promise<CfKvKey[]> {
+  const all: CfKvKey[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await read(cursor);
+    all.push(...page.keys);
+    cursor = page.cursor;
+  } while (cursor && all.length < MOST_KEYS);
+  return all;
+}
+
 export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
   const { busy, error, setError, runAction } = useAsyncAction();
@@ -81,7 +97,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   );
   const namespaceId = kvNs?.id;
   const loadKeys = useMemo(
-    () => (namespaceId ? async () => (await call<{ keys: CfKvKey[] }>(`${ST}.listKvKeys`, { namespaceId })).keys : null),
+    () => (namespaceId ? () => allKeys((cursor) => call<KeyPage>(`${ST}.listKvKeys`, { namespaceId, ...(cursor && { cursor }) })) : null),
     [call, namespaceId],
   );
   const buckets = useCfList(ctx, load.r2);
@@ -173,7 +189,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               rowKey="name"
               rowLabel={(b) => b.name}
               columns={bucketColumns}
-              emptyText="No R2 buckets. Object upload/download needs S3 keys (coming later); this view manages buckets."
+              emptyText="No R2 buckets."
               onRefresh={() => void buckets.reload()}
               add={creation("New bucket", "New R2 bucket", "Name", "my-bucket", "createBucket", "name", buckets.reload)}
               remove={(b) => removal(`bucket ${b.name}`, "deleteBucket", { name: b.name }, buckets.reload)}
@@ -271,7 +287,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               bem={`${BEM}__kv-keys`}
               rpType="cloudflare.kv-key"
               storageKey={`table:kv-keys:${kvNs.id}`}
-              viewLabel="All keys"
+              viewLabel={keys.rows.length >= MOST_KEYS ? `First ${keys.rows.length} keys` : "All keys"}
               icon={Key}
               list={keys}
               rowKey="name"

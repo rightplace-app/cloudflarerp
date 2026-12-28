@@ -19,6 +19,7 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
       const method = name.replace(`@rightplace/${slug}.`, "");
       const { resourceId, ...rest } = params;
       if (resourceId !== resource) throw new Error("wrong resource");
+      if (name === "@rightplace/cloudflare-core.getCapabilities") return (answers.getCapabilities ?? (() => ({ capabilities: {} })))(rest);
       calls.push({ method, params: rest });
       const answer = answers[method];
       if (!answer) throw new Error(`no answer for ${name}`);
@@ -30,7 +31,7 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
     signal: new AbortController().signal,
     methods,
     sdk: {
-      resource: { getConfig: async () => ({ capabilities: {} }) },
+      resource: { getConfig: async () => { throw new Error("does not own resource_type 'cloudflare'"); } },
       appletState: {
         // As in Core: `resourceId` is not part of what identifies a value.
         get: async ({ scopeKey }: { scopeKey: string }) => { if (kept[scopeKey] === "unreadable") throw new Error("no database"); return kept[scopeKey] ?? null; },

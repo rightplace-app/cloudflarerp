@@ -52,6 +52,7 @@ export interface CfDnsRecord {
   proxied: boolean;
   ttl: number; // 1 = automatic
   priority?: number;
+  data?: Record<string, unknown>; // SRV and CAA: what the content is made from
   comment?: string | null;
   modified_on?: string;
 }
@@ -132,6 +133,7 @@ export interface CfTunnelConnection {
   is_pending_reconnect?: boolean;
   origin_ip?: string;
   opened_at?: string;
+  conns?: CfTunnelConnection[];
 }
 
 export interface CfAccessApp {

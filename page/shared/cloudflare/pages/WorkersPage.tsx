@@ -179,7 +179,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
               bem={`${BEM}__deployments`}
               rpType="cloudflare.pages-deployment"
               storageKey={`table:deployments:${project.name}`}
-              viewLabel="Latest deployments"
+              viewLabel="Latest 25 deployments"
               icon={Rocket}
               list={deployments}
               rowKey="id"

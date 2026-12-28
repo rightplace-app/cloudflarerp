@@ -38,6 +38,7 @@ rp_applet_guest::methods! {
     listAccounts => list_accounts,
     setAccount => set_account,
     scanCapabilities => scan_capabilities_method,
+    getCapabilities => get_capabilities,
     apiRequest => api_request,
     checkApproval => check_approval,
 }
@@ -489,14 +490,28 @@ fn api_request(ctx: &Ctx, params: Value) -> R {
     Ok(result.unwrap_or(Value::Null))
 }
 
+/// The last scan, for the module pages: Core gives this Resource's settings to the main Applet only.
+/// Empty when the scan was made with another connection.
+fn get_capabilities(ctx: &Ctx, params: Value) -> R {
+    let p = parse(&params, &[("resourceId", Kind::Str, true)])?;
+    let resource_id = p["resourceId"].as_str().unwrap_or_default();
+    let cfg = retained_config(ctx, resource_id, &assignment(ctx, resource_id)?);
+    Ok(json!({ "capabilities": if cfg["capabilities"].is_object() { cfg["capabilities"].clone() } else { json!({}) } }))
+}
+
+/// The Resource's settings when they were written with the connection it has now, else empty.
+fn retained_config(ctx: &Ctx, resource_id: &str, server: &Value) -> Value {
+    let cfg = get_resource_config(ctx, resource_id).unwrap_or_else(|_| json!({}));
+    let retained = !server.is_null() && ((cfg["cloudServerId"] == server["id"] && cfg["cloudServerRevision"] == server["revision"])
+        || (cfg["cloudServerId"].is_null() && server["id"] == format!("cloudflare-{resource_id}") && server["revision"] == 1));
+    if retained { cfg } else { json!({}) }
+}
+
 fn get_resource_context(ctx: &Ctx, params: Value) -> R {
     let p = parse(&params, &[("resourceId", Kind::Str, true), ("projectId", Kind::Str, false), ("folderPath", Kind::Str, false)])?;
     let resource_id = p["resourceId"].as_str().unwrap_or_default();
     let server = assignment(ctx, resource_id)?;
-    let cfg = get_resource_config(ctx, resource_id).unwrap_or_else(|_| json!({}));
-    let retained = !server.is_null() && ((cfg["cloudServerId"] == server["id"] && cfg["cloudServerRevision"] == server["revision"])
-        || (cfg["cloudServerId"].is_null() && server["id"] == format!("cloudflare-{resource_id}") && server["revision"] == 1));
-    let cfg = if retained { cfg } else { json!({}) };
+    let cfg = retained_config(ctx, resource_id, &server);
     let mut expiry = None;
     let status_line = (|| -> T<String> {
         if server.is_null() { return Ok("not connected".into()); }

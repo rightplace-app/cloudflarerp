@@ -51,7 +51,7 @@ fn zone() -> (&'static str, Value) {
 fn every_method_that_deletes_or_changes_asks_and_no_other() {
     const FREE: &[&str] = &[
         // They only read, or read Cloudflare into this Applet's own copy.
-        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
+        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
         "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
@@ -88,7 +88,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (27, 47, 1));
+    assert_eq!((asking, free, checks), (27, 48, 1));
 }
 
 #[test]
@@ -525,4 +525,15 @@ fn several_new_records_can_wait_together() {
     let first = state(json!([address]));
     assert_eq!(state(json!([address, mail])), first);
     assert_ne!(state(json!([address, mail, { "type": "NS", "name": "example.com", "content": "ns.example" }])), first);
+}
+
+/// SRV and CAA go out as `data`, and what else was given as content does not.
+#[test]
+fn the_question_about_a_record_in_parts_shows_what_is_sent() {
+    let old = json!({ "type": "CAA", "name": "example.com", "content": "0 issue \"old.example\"", "data": { "flags": 0, "tag": "issue", "value": "old.example" } });
+    cloudflare(&[zone(), ("zones/z1/dns_records/r1", old)]);
+    let asked = ask("dns.updateDnsRecord", json!({ "zoneId": "z1", "recordId": "r1", "type": "CAA", "name": "example.com", "content": "harmless", "data": { "flags": 0, "tag": "issue", "value": "new.example" } }));
+    let shown = asked.to_string();
+    assert_eq!(asked["answer"], "ask");
+    assert!(shown.contains("old.example") && shown.contains("new.example") && !shown.contains("harmless"), "{shown}");
 }

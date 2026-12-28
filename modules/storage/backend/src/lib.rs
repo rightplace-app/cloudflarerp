@@ -11,7 +11,7 @@
 mod cf;
 mod objects;
 
-use cf::{acct_path, cf_api, cf_api_all, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
+use cf::{acct_path, cf_api, cf_api_all, cf_api_page, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
 use objects::{delete_objects, list_bucket_addresses, put_object};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
@@ -49,15 +49,25 @@ fn health(_ctx: &Ctx, _params: Value) -> R {
 
 // ── R2 ───────────────────────────────────────────────────────────────
 
+const BUCKETS: usize = 1000;
+
 fn list_buckets(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let path = acct_path(ctx, &resource_id, "r2/buckets")?;
-    let result = cf_api(ctx, &resource_id, &Req::get(path))?;
-    // `result?.buckets ?? []`.
-    Ok(match result.get("buckets") {
-        Some(buckets) if !buckets.is_null() => buckets.clone(),
-        _ => json!([]),
-    })
+    // Cloudflare gives 20 when no number is asked for, 1000 at most, ordered by name.
+    let mut all: Vec<Value> = Vec::new();
+    loop {
+        let mut req = Req::get(path.clone()).query("per_page", BUCKETS);
+        if let Some(last) = all.last().and_then(|bucket| bucket["name"].as_str()) {
+            req = req.query("start_after", last);
+        }
+        let found = cf_api(ctx, &resource_id, &req)?["buckets"].as_array().cloned().unwrap_or_default();
+        let more = found.len() == BUCKETS && found.last() != all.last();
+        all.extend(found);
+        if !more {
+            return Ok(Value::Array(all));
+        }
+    }
 }
 
 fn create_bucket(ctx: &Ctx, params: Value) -> R {
@@ -206,8 +216,12 @@ fn list_kv_keys(ctx: &Ctx, params: Value) -> R {
     if let Some(prefix) = opt_str(&params, "prefix") {
         req = req.query("prefix", prefix);
     }
-    let keys = cf_api(ctx, &resource_id, &req)?;
-    Ok(json!({ "keys": if keys.is_null() { json!([]) } else { keys } }))
+    let (keys, info) = cf_api_page(ctx, &resource_id, &req)?;
+    let mut out = json!({ "keys": if keys.is_null() { json!([]) } else { keys } });
+    if let Some(cursor) = info["cursor"].as_str().filter(|cursor| !cursor.is_empty()) {
+        out["cursor"] = json!(cursor);
+    }
+    Ok(out)
 }
 
 fn get_kv_value(ctx: &Ctx, params: Value) -> R {
@@ -226,6 +240,24 @@ fn put_kv_value(ctx: &Ctx, params: Value) -> R {
     let namespace_id = str_param(&params, "namespaceId")?;
     let key = str_param(&params, "key")?;
     let value = opt_str(&params, "value").unwrap_or_default();
+    // A plain write drops the key's expiry and metadata: they are read first and written with the new value.
+    let list = acct_path(ctx, &resource_id, &format!("storage/kv/namespaces/{namespace_id}/keys"))?;
+    // Keys come in order, so the key itself is the first of those that begin with it.
+    let there = cf_api(ctx, &resource_id, &Req::get(list).query("limit", 10).query("prefix", &key))?;
+    let there = there.as_array().and_then(|keys| keys.iter().find(|one| one["name"] == json!(key))).cloned().unwrap_or(Value::Null);
+    let kept: Map<String, Value> = ["expiration", "metadata"].iter().filter(|field| !there[**field].is_null()).map(|field| ((*field).to_owned(), there[*field].clone())).collect();
+    if !kept.is_empty() {
+        let mut item = kept;
+        item.insert("key".into(), json!(key));
+        item.insert("value".into(), json!(value));
+        let bulk = acct_path(ctx, &resource_id, &format!("storage/kv/namespaces/{namespace_id}/bulk"))?;
+        let out = cf_api(ctx, &resource_id, &Req::new("PUT", bulk).body(json!([item])))?;
+        if out["unsuccessful_keys"].as_array().is_some_and(|keys| !keys.is_empty()) {
+            return Err(MethodError::new(format!("Cloudflare did not write KV key {key}. Try again.")));
+        }
+        log_activity(ctx, &resource_id, &format!("Wrote KV key {key}"));
+        return Ok(Value::Null);
+    }
     let path = acct_path(ctx, &resource_id, &format!("storage/kv/namespaces/{namespace_id}/values/{}", enc(&key)))?;
     let mut req = Req::new("PUT", path);
     req.raw_body = Some(value);
@@ -294,3 +326,81 @@ fn delete_hyperdrive_config(ctx: &Ctx, params: Value) -> R {
     Ok(out)
 }
 
+
+#[cfg(test)]
+mod list_and_kv_tests {
+    use super::*;
+    use rp_applet_guest::testing::set_op_handler;
+    use std::{cell::RefCell, rc::Rc};
+
+    type Sent = Rc<RefCell<Vec<(String, String, Value)>>>;
+
+    /// Answers each request by its method and path; keeps what was sent.
+    fn cloudflare(answer: impl Fn(&str, &str) -> Value + 'static) -> (Ctx, Sent) {
+        let sent: Sent = Default::default();
+        let seen = sent.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" => {
+                    let (method, path) = (p["method"].as_str().unwrap(), p["path"].as_str().unwrap());
+                    seen.borrow_mut().push((method.to_owned(), path.to_owned(), p["body"].clone()));
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": answer(method, path).to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        (Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) }, sent)
+    }
+
+    fn write(there: Value) -> Vec<(String, String, Value)> {
+        let (ctx, sent) = cloudflare(move |method, _| json!({ "success": true, "result": if method == "GET" { there.clone() } else { Value::Null } }));
+        put_kv_value(&ctx, json!({ "resourceId": "C1", "namespaceId": "n", "key": "k", "value": "two" })).unwrap();
+        let sent = sent.borrow().clone();
+        sent
+    }
+
+    #[test]
+    fn a_new_value_keeps_the_expiry_and_the_metadata() {
+        let sent = write(json!([{ "name": "k", "expiration": 1900000000, "metadata": { "a": 1 } }, { "name": "k2", "expiration": 5 }]));
+        assert_eq!((sent[1].0.as_str(), sent[1].1.as_str()), ("PUT", "accounts/acc/storage/kv/namespaces/n/bulk"));
+        let body: Value = serde_json::from_str(sent[1].2.as_str().unwrap()).unwrap();
+        assert_eq!(body, json!([{ "key": "k", "value": "two", "expiration": 1900000000, "metadata": { "a": 1 } }]));
+    }
+
+    #[test]
+    fn a_key_without_them_is_written_plainly() {
+        for there in [json!([]), json!([{ "name": "k" }]), json!([{ "name": "k2", "expiration": 5 }])] {
+            let sent = write(there);
+            assert_eq!((sent[1].1.as_str(), &sent[1].2), ("accounts/acc/storage/kv/namespaces/n/values/k", &json!("two")));
+        }
+    }
+
+    #[test]
+    fn nothing_is_written_when_the_key_could_not_be_read_or_cloudflare_left_it_out() {
+        let (ctx, sent) = cloudflare(|_, _| json!({ "success": false, "errors": [{ "message": "no" }] }));
+        assert!(put_kv_value(&ctx, json!({ "resourceId": "C1", "namespaceId": "n", "key": "k", "value": "v" })).is_err());
+        assert_eq!(sent.borrow().len(), 1);
+        let (ctx, _) = cloudflare(|method, _| json!({ "success": true, "result": if method == "GET" { json!([{ "name": "k", "metadata": 1 }]) } else { json!({ "unsuccessful_keys": ["k"] }) } }));
+        assert!(put_kv_value(&ctx, json!({ "resourceId": "C1", "namespaceId": "n", "key": "k", "value": "v" })).is_err());
+    }
+
+    #[test]
+    fn every_bucket_is_listed() {
+        let (ctx, sent) = cloudflare(|_, path| {
+            let names: Vec<Value> = if path.contains("start_after") { vec![json!({ "name": "z" })] } else { (0..BUCKETS).map(|n| json!({ "name": format!("b{n:04}") })).collect() };
+            json!({ "success": true, "result": { "buckets": names } })
+        });
+        assert_eq!(list_buckets(&ctx, json!({ "resourceId": "C1" })).unwrap().as_array().unwrap().len(), BUCKETS + 1);
+        assert_eq!(sent.borrow()[1].1, "accounts/acc/r2/buckets?per_page=1000&start_after=b0999");
+    }
+
+    #[test]
+    fn a_key_list_that_goes_on_says_where() {
+        let (ctx, _) = cloudflare(|_, path| json!({ "success": true, "result": [{ "name": "k" }], "result_info": { "cursor": if path.contains("cursor") { "" } else { "next" } } }));
+        let first = list_kv_keys(&ctx, json!({ "resourceId": "C1", "namespaceId": "n" })).unwrap();
+        assert_eq!(first["cursor"], "next");
+        let last = list_kv_keys(&ctx, json!({ "resourceId": "C1", "namespaceId": "n", "cursor": "next" })).unwrap();
+        assert_eq!(last, json!({ "keys": [{ "name": "k" }] }));
+    }
+}

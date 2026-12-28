@@ -141,6 +141,17 @@ fn record_body(p: &Value) -> Value {
     if let Some(comment) = field("comment").filter(truthy) {
         body.insert("comment".into(), comment);
     }
+    with_data(body, p)
+}
+
+/// SRV and CAA records are written as `data`; Cloudflare makes their content from it, and an SRV record's
+/// priority is in it.
+fn with_data(mut body: Map<String, Value>, p: &Value) -> Value {
+    if let Some(data) = p.get("data").filter(|data| data.is_object()) {
+        body.remove("content");
+        body.remove("priority");
+        body.insert("data".into(), data.clone());
+    }
     Value::Object(body)
 }
 
@@ -152,7 +163,7 @@ fn record_changes(p: &Value) -> Value {
             body.insert(key.into(), v.clone());
         }
     }
-    Value::Object(body)
+    with_data(body, p)
 }
 
 fn create_dns_record(ctx: &Ctx, params: Value) -> R {
@@ -217,5 +228,13 @@ mod update_tests {
         assert_eq!(first["method"], "PATCH");
         let body: Value = match &first["body"] { Value::String(text) => serde_json::from_str(text).unwrap(), other => other.clone() };
         assert_eq!(body, json!({ "type": "A", "name": "www", "content": "192.0.2.2" }));
+    }
+
+    #[test]
+    fn a_record_given_as_data_sends_no_content() {
+        let data = json!({ "priority": 1, "weight": 5, "port": 5060, "target": "sip.example.com" });
+        let given = json!({ "type": "SRV", "name": "_sip._tcp", "content": "x", "priority": 9, "data": data });
+        assert_eq!(record_changes(&given), json!({ "type": "SRV", "name": "_sip._tcp", "data": data }));
+        assert_eq!(record_body(&given), json!({ "type": "SRV", "name": "_sip._tcp", "ttl": 1, "proxied": false, "data": data }));
     }
 }

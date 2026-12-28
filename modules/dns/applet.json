@@ -351,7 +351,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Create a DNS record: { zoneId, type, name, content, ttl?, proxied?, priority?, comment? }. For a name that already has a record an agent waits for the person's yes.",
+      "description": "Create a DNS record: { zoneId, type, name, content (SRV and CAA: data), ttl?, proxied?, priority?, comment? }. For a name that already has a record an agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -382,14 +382,17 @@
           },
           "comment": {
             "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "description": "For SRV { priority, weight, port, target } and CAA { flags, tag, value }, in place of content."
           }
         },
         "required": [
           "resourceId",
           "zoneId",
           "type",
-          "name",
-          "content"
+          "name"
         ],
         "additionalProperties": false
       },
@@ -405,7 +408,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Update a DNS record by id (full overwrite of type/name/content/ttl/proxied). An agent waits for the person's yes.",
+      "description": "Update a DNS record by id: { zoneId, recordId, type, name, content (SRV and CAA: data), … }. What is not given stays. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -439,6 +442,10 @@
           },
           "recordId": {
             "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "description": "For SRV { priority, weight, port, target } and CAA { flags, tag, value }, in place of content."
           }
         },
         "required": [
@@ -446,7 +453,6 @@
           "zoneId",
           "type",
           "name",
-          "content",
           "recordId"
         ],
         "additionalProperties": false

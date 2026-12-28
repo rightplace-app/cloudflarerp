@@ -525,7 +525,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "List keys in a KV namespace (first 1000): { namespaceId, prefix? }.",
+      "description": "List keys in a KV namespace, 1000 at a time: { namespaceId, prefix?, cursor? }. A cursor in the answer means there are more.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -555,6 +555,9 @@
           "keys": {
             "type": "array",
             "items": {}
+          },
+          "cursor": {
+            "type": "string"
           }
         },
         "required": [
@@ -617,7 +620,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Write a KV value: { namespaceId, key, value }. For a key that already has a value an agent waits for the person's yes.",
+      "description": "Write a KV value: { namespaceId, key, value }. The key's expiry and metadata stay. For a key that already has a value an agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

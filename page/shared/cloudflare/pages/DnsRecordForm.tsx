@@ -8,10 +8,26 @@ import type { CfDnsRecord } from "../../cloudflare/lib/types.js";
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA", "PTR"];
 
+/** Records that Cloudflare takes in parts: it makes their content from these. */
+const PARTS: Record<string, { key: string; label: string; number?: boolean; placeholder?: string }[]> = {
+  SRV: [
+    { key: "priority", label: "Priority", number: true, placeholder: "10" },
+    { key: "weight", label: "Weight", number: true, placeholder: "5" },
+    { key: "port", label: "Port", number: true, placeholder: "5060" },
+    { key: "target", label: "Target", placeholder: "sip.example.com" },
+  ],
+  CAA: [
+    { key: "flags", label: "Flags", number: true, placeholder: "0" },
+    { key: "tag", label: "Tag", placeholder: "issue, issuewild or iodef" },
+    { key: "value", label: "Value", placeholder: "letsencrypt.org" },
+  ],
+};
+
 export interface DnsRecordFormInput {
   type: string;
   name: string;
-  content: string;
+  content?: string;
+  data?: Record<string, string | number>;
   ttl: number;
   proxied: boolean;
   priority?: number;
@@ -30,6 +46,7 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
     ttl: record?.ttl ?? 1,
     proxied: record?.proxied ?? false,
     priority: record?.priority,
+    parts: Object.fromEntries((PARTS[record?.type ?? ""] ?? []).map(({ key }) => [key, String(record?.data?.[key] ?? "")])),
   };
   // The record as it was when the form opened: a newer copy does not overwrite what is typed.
   const [initial] = useState(now);
@@ -39,11 +56,16 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
   const [ttl, setTtl] = useState(initial.ttl);
   const [proxied, setProxied] = useState(initial.proxied);
   const [priority, setPriority] = useState<number | undefined>(initial.priority);
+  const [parts, setParts] = useState<Record<string, string>>(initial.parts);
+  const fields = PARTS[type];
 
-  const needsPriority = type === "MX" || type === "SRV";
-  const valid = name.trim() !== "" && content.trim() !== "" && (!needsPriority || priority !== undefined);
+  const needsPriority = type === "MX";
+  const valid = name.trim() !== ""
+    && (fields ? fields.every(({ key, number }) => number ? /^\d+$/.test((parts[key] ?? "").trim()) : (parts[key] ?? "").trim() !== "") : content.trim() !== "")
+    && (!needsPriority || priority !== undefined);
   const dirty = type !== initial.type || name !== initial.name || content !== initial.content
-    || ttl !== initial.ttl || proxied !== initial.proxied || priority !== initial.priority;
+    || ttl !== initial.ttl || proxied !== initial.proxied || priority !== initial.priority
+    || !!fields?.some(({ key }) => (parts[key] ?? "") !== (initial.parts[key] ?? ""));
   const types = RECORD_TYPES.includes(type) ? RECORD_TYPES : [...RECORD_TYPES, type];
 
   return (
@@ -53,7 +75,9 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
       dirty={dirty}
       draft={draft}
       changedElsewhere={JSON.stringify(now) !== JSON.stringify(initial) && "record"}
-      onSubmit={() => onSubmit({ type, name: name.trim(), content: content.trim(), ttl, proxied, priority })}
+      onSubmit={() => onSubmit(fields
+        ? { type, name: name.trim(), data: Object.fromEntries(fields.map(({ key, number }) => [key, number ? Number(parts[key]) : parts[key].trim()])), ttl, proxied: false }
+        : { type, name: name.trim(), content: content.trim(), ttl, proxied, priority })}
       onDone={onDone}
     >
       <CfField label="Type">
@@ -71,13 +95,19 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
       <CfField label="Name">
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="www (or @ for root)" autoFocus />
       </CfField>
-      <CfField label="Content">
-        <Input
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          placeholder={type === "A" ? "192.0.2.1" : type === "CNAME" ? "target.example.com" : "value"}
-        />
-      </CfField>
+      {fields ? fields.map(({ key, label, placeholder }) => (
+        <CfField key={key} label={label}>
+          <Input value={parts[key] ?? ""} onChange={(e) => setParts({ ...parts, [key]: e.target.value })} placeholder={placeholder} />
+        </CfField>
+      )) : (
+        <CfField label="Content">
+          <Input
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder={type === "A" ? "192.0.2.1" : type === "CNAME" ? "target.example.com" : "value"}
+          />
+        </CfField>
+      )}
       <div className="flex items-end gap-3">
         <CfField label="TTL (1 = auto)">
           <Input value={String(ttl)} onChange={(e) => setTtl(Number(e.target.value) || 1)} />
@@ -91,10 +121,12 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
           </CfField>
         )}
       </div>
-      <label className="comp-cloudflare-dns__proxied flex items-center gap-2">
-        <Switch checked={proxied} onCheckedChange={setProxied} />
-        <span>Proxied</span>
-      </label>
+      {!fields && (
+        <label className="comp-cloudflare-dns__proxied flex items-center gap-2">
+          <Switch checked={proxied} onCheckedChange={setProxied} />
+          <span>Proxied</span>
+        </label>
+      )}
     </CfForm>
   );
 }

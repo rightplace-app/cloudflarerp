@@ -6,11 +6,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import type {
-  CfCapabilityArea,
-  CfCapabilityMap,
-  CloudflareResourceConfig,
-} from "../lib/types.js";
+import type { CfCapabilityArea, CfCapabilityMap } from "../lib/types.js";
+import { useCfMethods } from "./useCfMethods.js";
 
 interface Props {
   ctx: AppletCtx;
@@ -20,16 +17,16 @@ interface Props {
 }
 
 export function CapabilityGate({ ctx, area, label, children }: Props) {
-  const resourceId = ctx.resourceId ?? "";
+  const { call } = useCfMethods(ctx);
   const [state, setState] = useState<"loading" | "enabled" | "disabled" | "unknown">("loading");
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const cfg = await ctx.sdk?.resource?.getConfig?.<CloudflareResourceConfig>(resourceId);
-        const caps: CfCapabilityMap = cfg?.capabilities ?? {};
-        if (!cancelled) setState(caps[area] ?? "unknown");
+        // Core gives the Resource's settings to the main Applet only, so a module page asks it.
+        const { capabilities } = await call<{ capabilities: CfCapabilityMap }>("@rightplace/cloudflare-core.getCapabilities");
+        if (!cancelled) setState(capabilities[area] ?? "unknown");
       } catch {
         if (!cancelled) setState("unknown");
       }
@@ -37,7 +34,7 @@ export function CapabilityGate({ ctx, area, label, children }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [ctx, resourceId, area]);
+  }, [call, area]);
 
   if (state === "loading") {
     return <div className="comp-cloudflare-capability-gate p-6 opacity-70">Loading...</div>;

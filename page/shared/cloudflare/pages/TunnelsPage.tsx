@@ -112,7 +112,8 @@ function TunnelDetail({ ctx, call, resourceId, tunnel, busy, draft, onRemove }: 
 }) {
   const live = useCfDetail(ctx, () => call<CfTunnel & { connections?: CfTunnelConnection[] }>(`${T}.getTunnel`, { tunnelId: tunnel.id }));
   const shown = live.data ?? tunnel;
-  const connections = live.data?.connections ?? [];
+  // Cloudflare gives each connector with its connections inside.
+  const connections = (live.data?.connections ?? []).flatMap((c) => c.conns ?? [c]);
 
   return (
     <CfDetails>

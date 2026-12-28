@@ -88,6 +88,23 @@ it("adds a record, and stays open with the reason when Cloudflare refuses it", a
   expect(page.rowIds()).toContain("r9");
 });
 
+it("edits a CAA record by its parts, and sends no content", async () => {
+  records = [record("c1", "example.com", { type: "CAA", content: '0 issue "old.example"', data: { flags: 0, tag: "issue", value: "old.example" } })];
+  await openRecords();
+  await page.press("Open", page.row("c1"));
+  await page.press("Edit details", page.drawer()!);
+  expect([1, 2, 3].map((n) => field(n).value)).toEqual(["0", "issue", "old.example"]);
+  await page.type(field(3), "letsencrypt.org");
+  await page.press("Save", page.drawer()!);
+  expect(page.last("updateDnsRecord")).toEqual({ zoneId: "z1", recordId: "c1", type: "CAA", name: "example.com", data: { flags: 0, tag: "issue", value: "letsencrypt.org" }, ttl: 1, proxied: false });
+});
+
+it("says so when the connection may not read DNS", async () => {
+  answers.getCapabilities = () => ({ capabilities: { dns: "disabled" } });
+  page = await openPage(DnsPage, "cloudflare-dns", answers);
+  expect(document.body.textContent).toContain("This token doesn't grant DNS access");
+});
+
 it("deletes a record only after it was confirmed, and closes its drawer", async () => {
   await openRecords();
   await page.press("Open", page.row("r1"));

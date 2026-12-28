@@ -201,6 +201,11 @@ fn message_or(message: Value, default: String) -> MethodError {
 
 /// `cfApi`: the `result` of a Cloudflare v4 call. Retries once on 429.
 pub(crate) fn cf_api(ctx: &Ctx, resource_id: &str, req: &Req) -> R {
+    Ok(cf_api_page(ctx, resource_id, req)?.0)
+}
+
+/// The `result` and the `result_info` (null when there is none): a list that goes on names its cursor there.
+pub(crate) fn cf_api_page(ctx: &Ctx, resource_id: &str, req: &Req) -> Result<(Value, Value), MethodError> {
     let mut res = send(ctx, resource_id, req, &req.query)?;
     if res.status == 429 {
         let retry = res
@@ -229,7 +234,7 @@ pub(crate) fn cf_api(ctx: &Ctx, resource_id: &str, req: &Req) -> R {
                 head(&res.body)
             )));
         }
-        return Ok(Value::String(res.body));
+        return Ok((Value::String(res.body), Value::Null));
     }
 
     let envelope: Value = serde_json::from_str(&res.body).map_err(|_| {
@@ -248,7 +253,8 @@ pub(crate) fn cf_api(ctx: &Ctx, resource_id: &str, req: &Req) -> R {
         let message = first_error(&envelope);
         return Err(message_or(message, format!("Cloudflare API error ({})", res.status)));
     }
-    Ok(envelope.get("result").cloned().unwrap_or(Value::Null))
+    let part = |key: &str| envelope.get(key).cloned().unwrap_or(Value::Null);
+    Ok((part("result"), part("result_info")))
 }
 
 /// `cfApiAll`: page-number pagination, flattened.

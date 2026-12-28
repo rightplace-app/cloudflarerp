@@ -294,11 +294,23 @@ fn deletion(kind: &str, name: String, items: Vec<String>, warning: &str, now: &N
 
 // ── DNS ──────────────────────────────────────────────────────────────
 
-const RECORD: &[&str] = &["type", "name", "content", "ttl", "proxied", "priority", "comment"];
+const RECORD: &[&str] = &["type", "name", "content", "ttl", "proxied", "priority", "comment", "data"];
+
+/// What is sent: with `data` (SRV, CAA) the method leaves the content and the priority out.
+fn record_given(params: &Value) -> Map<String, Value> {
+    let mut given = pick(params, RECORD);
+    if params["data"].is_object() {
+        given.remove("content");
+        given.remove("priority");
+    } else {
+        given.remove("data");
+    }
+    given
+}
 
 fn record_text(record: &Value) -> String {
     let priority = record["priority"].as_i64().map(|p| format!(" (priority {p})")).unwrap_or_default();
-    format!("{} {} → {}{priority}{}", plain(&record["type"]), plain(&record["name"]), plain(&record["content"]), if record["proxied"] == true { ", proxied" } else { "" })
+    format!("{} {} → {}{priority}{}", plain(&record["type"]), plain(&record["name"]), plain(if record["content"].is_null() { &record["data"] } else { &record["content"] }), if record["proxied"] == true { ", proxied" } else { "" })
 }
 
 fn dns(zone: &Zone, title: String, items: Vec<String>, warning: Option<String>, seen: Value) -> Ask {
@@ -348,7 +360,7 @@ fn create_record(call: &Call) -> Q {
     let zone = call.zone()?;
     let given = call.text("name")?;
     let new = |name: &str| {
-        let mut record = Value::Object(pick(call.params, RECORD));
+        let mut record = Value::Object(record_given(call.params));
         record["name"] = json!(name);
         lines(&format!("New: {}", record_text(&record)))
     };
@@ -402,7 +414,7 @@ fn update_record(call: &Call) -> Q {
     let zone = call.zone()?;
     let id = call.id("recordId")?;
     let now = call.read(format!("zones/{}/dns_records/{id}", zone.id), "DNS record")?;
-    let mut given = pick(call.params, RECORD);
+    let mut given = record_given(call.params);
     if let (Some(name), Some(domain)) = (call.params["name"].as_str(), zone.name.as_deref().filter(|domain| one_spelling(domain))) {
         given.insert("name".into(), json!(full_name(name, domain)));
     }
@@ -615,7 +627,7 @@ fn kv_key(verb: &str, call: &Call) -> Q {
     }
     let value = call.params["value"].as_str().unwrap_or_default();
     let items = if value.is_empty() { vec!["New value: empty".into()] } else { [vec![format!("New value, {}:", count(value.chars().count(), "character"))], lines(value)].concat() };
-    let warning = if now.is_none() { "Whether the key has a value now could not be read. If it has, that value, its expiry and its metadata are lost." } else { "The value it has now, its expiry and its metadata are lost." };
+    let warning = if now.is_none() { "Whether the key has a value now could not be read. If it has, that value is lost." } else { "The value it has now is lost. Its expiry and its metadata stay." };
     Ok(ask("Replace every value", format!("Replace the value of {key} in KV namespace {namespace}"), items, warning.into(), Some("For one hour it may then replace every value of this namespace without asking.")))
 }
 

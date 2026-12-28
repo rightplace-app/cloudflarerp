@@ -132,7 +132,7 @@ fn list_pages_deployments(ctx: &Ctx, params: Value) -> R {
 fn list_queues(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let path = acct_path(ctx, &resource_id, "queues")?;
-    Ok(or_empty(cf_api(ctx, &resource_id, &Req::get(path))?))
+    Ok(Value::Array(cf_api_all(ctx, &resource_id, &Req::get(path).query("per_page", 100))?))
 }
 
 fn create_queue(ctx: &Ctx, params: Value) -> R {
