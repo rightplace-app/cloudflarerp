@@ -10,7 +10,7 @@ import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
 import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
 import { StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
-import { OVERVIEW_ID, STORAGE_SLUG, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
+import { OVERVIEW_ID, STORAGE_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
 
 const SETTINGS_ROUTE = "/settings/cloud-servers";
 
@@ -83,7 +83,7 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
       if (action.type !== "select" || action.id === slug) return;
       const request = cloudflareRowRequest(action.blockId, action.id, resourceId);
       // The next page starts with the menu as it is here.
-      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: handover.storageMenu, place } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
+      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: place ? withOpen(handover.storageMenu, place.section) : handover.storageMenu, place } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
     },
   });
 

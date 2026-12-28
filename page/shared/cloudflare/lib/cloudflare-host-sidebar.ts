@@ -150,6 +150,12 @@ export function cloudflareRowRequest(blockId: string, id: string, resourceId: st
 /** What one page hands the next (`seed`), or keeps for itself while its tab is hidden (`carry`). */
 export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null }
 
+/** The menu with this list open: whoever goes to it from another page sees its items. */
+export function withOpen(menu: Handover["storageMenu"], section: StorageSection): Handover["storageMenu"] {
+  if (!STORAGE_SECTIONS.find((s) => s.id === section)?.children || menu?.expanded.includes(section)) return menu;
+  return { children: {}, ...menu, expanded: [...(menu?.expanded ?? []), section] };
+}
+
 /** A handover is JSON from another build or page: what does not fit is left out. */
 export function readHandover(value: unknown): Handover {
   const isSection = (id: unknown): id is StorageSection => STORAGE_SECTIONS.some((s) => s.id === id);

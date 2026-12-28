@@ -457,6 +457,8 @@ describe("Storage", () => {
     await expand("r2");
     expect(storageMenu().content.items[0].children?.map((child) => child.label)).toEqual(["media"]);
     expect(storageMenu().content.selected).toEqual([]);
+    await choose("d1"); // its items show there, although it was closed here
+    expect(page.sidebar.opened.pop()).toMatchObject({ seed: { storageMenu: { expanded: ["r2", "d1"] }, place: { section: "d1" } } });
     await choose("r2:media");
     expect(page.sidebar.opened).toEqual([{
       resourceId: "R1", tabPath: "/tab/applet/@rightplace/cloudflare-storage/R1",
