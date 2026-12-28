@@ -151,6 +151,10 @@ pub fn chosen(zones: &[(String, String)], filter: &Filter) -> T<Vec<(String, Str
     }).collect()
 }
 
+/// The detailed table also counts what Cloudflare asks itself (a Worker's look into the cache, early hints), nearly a
+/// third of all in one account. Only what came from outside is a request to a website, as the other table has it.
+const FROM_OUTSIDE: &str = ",requestSource:\"eyeball\"";
+
 /// Cloudflare's two tables of requests name the same numbers differently.
 fn requests_of(row: &Value) -> f64 {
     if row["count"].is_null() { number(&row["sum"]["requests"]) } else { number(&row["count"]) }
@@ -166,12 +170,13 @@ fn websites(ctx: &Ctx, resource_id: &str, account: &str, span: &Span, filter: &F
     let names: HashMap<&str, &str> = zones.iter().map(|(id, name)| (id.as_str(), name.as_str())).collect();
     // The account's own numbers and not those of each website, which need one more permission.
     let (table, fields) = if filter.is_detailed() { ("httpRequestsAdaptiveGroups", "count sum{visits edgeResponseBytes}") } else { ("httpRequestsOverviewAdaptiveGroups", "sum{requests bytes visits}") };
-    let only = filter.requests(&ids, None);
+    let outside = if filter.is_detailed() { FROM_OUTSIDE } else { "" };
+    let only = format!("{outside}{}", filter.requests(&ids, None));
     let compares = span.days.len() * 2 <= WEBSITE_DAYS;
     let before = if compares { format!(" before:{table}(limit:{MOST},filter:{{{}{only}}}){{dimensions{{zoneTag}} {fields}}}", span.times_before()) } else { String::new() };
     let found = ask_account(ctx, resource_id, account, &format!(
         "days:{table}(limit:{MOST},filter:{{{}{only}}}){{dimensions{{date zoneTag}} {fields}}} fails:{table}(limit:{MOST},filter:{{{}{}}}){{dimensions{{zoneTag edgeResponseStatus}} {fields}}}{before}",
-        span.times(), span.times(), filter.requests(&ids, Some("edgeResponseStatus_geq:500"))))?;
+        span.times(), span.times(), format!("{outside}{}", filter.requests(&ids, Some("edgeResponseStatus_geq:500")))))?;
     // Traffic that belongs to none of the account's websites, such as workers.dev, is left out.
     let site_of = |row: &Value| row["dimensions"]["zoneTag"].as_str().and_then(|id| names.get(id)).copied();
 
@@ -223,8 +228,10 @@ fn websites(ctx: &Ctx, resource_id: &str, account: &str, span: &Span, filter: &F
 /// Who asked for what: the busiest paths, addresses, countries and so on, and how it was answered.
 fn audience(ctx: &Ctx, resource_id: &str, account: &str, span: &Span, filter: &Filter) -> S {
     const LISTS: &[(&str, &str)] = &[("paths", "clientRequestPath"), ("hosts", "clientRequestHTTPHost"), ("countries", "clientCountryName"), ("codes", "edgeResponseStatus"), ("devices", "clientDeviceType"), ("browsers", "userAgentBrowser"), ("cache", "cacheStatus")];
-    let ids: Vec<String> = if filter.websites.is_empty() { vec![] } else { chosen(&zones(ctx, resource_id, account)?, filter)?.into_iter().map(|(id, _)| id).collect() };
-    let only = format!("filter:{{{}{}}}", span.times(), filter.requests(&ids, None));
+    // The account's websites and nothing else, as `websites` counts them.
+    let all = zones(ctx, resource_id, account)?;
+    let ids: Vec<String> = if filter.websites.is_empty() { all } else { chosen(&all, filter)? }.into_iter().map(|(id, _)| id).collect();
+    let only = format!("filter:{{{}{FROM_OUTSIDE}{}}}", span.times(), filter.requests(&ids, None));
     let lists: String = LISTS.iter().map(|(name, field)| format!("{name}:httpRequestsAdaptiveGroups(limit:{TOP},orderBy:[count_DESC],{only}){{count dimensions{{{field}}} sum{{visits}}}} ")).collect();
     let found = ask_account(ctx, resource_id, account, &format!("{lists}days:httpRequestsAdaptiveGroups(limit:{MOST},{only}){{count dimensions{{date edgeResponseStatus}}}}"))?;
     let classes = ["fine", "moved", "refused", "failed"];
@@ -446,6 +453,7 @@ mod tests {
         read_with("durableObjects", json!({ "workers": ["api"] })).unwrap();
         let asked = asked.borrow();
         assert!(asked[0].contains("httpRequestsOverviewAdaptiveGroups") && asked[0].matches("zoneTag_in:[\"z1\"]").count() == 3, "{}", asked[0]);
+        assert!(!asked[0].contains("eyeball") && asked[1].matches("requestSource:\"eyeball\"").count() == 3);
         assert!(asked[1].contains("httpRequestsAdaptiveGroups") && asked[1].matches("clientRequestPath_like:\"/blog%\"").count() == 3, "{}", asked[1]);
         for (at, part, times) in [(2, "scriptName_in:[\"api\"]", 3), (3, "bucketName_in:[\"media\"]", 2), (4, "databaseId_in:[\"d1\"]", 1), (5, "scriptName_in:[\"api\"]", 1)] {
             assert_eq!(asked[at].matches(part).count(), times, "{}", asked[at]);
@@ -458,7 +466,7 @@ mod tests {
 
     #[test]
     fn the_audience_is_listed_and_its_answers_are_sorted_by_day() {
-        cloudflare(&[], |_| {
+        let asked = cloudflare(leaked(vec![("zones", json!([{ "id": "z1", "name": "shop.test" }]))]), |_| {
             let row = |field: &str, value: Value, count: u64| json!({ "count": count, "dimensions": { field: value }, "sum": { "visits": 1 } });
             (200, json!({ "data": { "viewer": { "accounts": [{
                 "paths": [row("clientRequestPath", json!("/a"), 5)], "codes": [row("edgeResponseStatus", json!(404), 3)],
@@ -467,6 +475,8 @@ mod tests {
             }] } } }))
         });
         let found = read("audience", 2);
+        // Seven lists and the days, all of requests from outside to the account's own websites.
+        assert_eq!(asked.borrow()[0].matches(",requestSource:\"eyeball\",zoneTag_in:[\"z1\"]").count(), 8);
         assert_eq!((&found["requests"], &found["cached"]), (&json!(10.0), &json!(4.0)));
         assert_eq!((&found["paths"], &found["codes"][0]["name"]), (&json!([{ "name": "/a", "requests": 5.0, "visits": 1 }]), &json!("404")));
         assert_eq!(found["days"], json!([{ "date": "2026-12-27", "fine": 0.0, "moved": 0.0, "refused": 0.0, "failed": 1.0 }, { "date": "2026-12-28", "fine": 7.0, "moved": 0.0, "refused": 2.0, "failed": 0.0 }]));
