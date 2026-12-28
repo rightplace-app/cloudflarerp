@@ -641,6 +641,45 @@
     "@rightplace/cloudflare-dns.deleteDnsRecord",
     "@rightplace/cloudflare-dns.changeDnsRecords"
   ],
+  "skills": [
+    {
+      "id": "set-up-mail-records",
+      "title": "Set up mail for a domain",
+      "description": "Adds or repairs the DNS records mail needs at Cloudflare: MX, SPF, DKIM and DMARC. Use for \"set up email for my domain\", \"our mail lands in spam\", \"add these mail records\", \"move our mail to another provider\".",
+      "path": "skills/set-up-mail-records.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-dns.listZones"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listDnsRecords"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.changeDnsRecords"
+        }
+      ]
+    },
+    {
+      "id": "connect-a-site-to-a-domain",
+      "title": "Connect a website to a domain",
+      "description": "Points a domain or subdomain at a website or server with Cloudflare DNS records. Use for \"put my site on this domain\", \"make shop.example.com open the store\", \"change the domain to the new server\".",
+      "path": "skills/connect-a-site-to-a-domain.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-dns.listZones"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listDnsRecords"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.getZoneSettings"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.changeDnsRecords"
+        }
+      ]
+    }
+  ],
   "events": {
     "publishes": [],
     "subscribes": []
@@ -652,6 +691,5 @@
     "entry": "dist/index.js",
     "mount": "mount"
   },
-  "widgetPanels": [],
-  "skills": []
+  "widgetPanels": []
 }
