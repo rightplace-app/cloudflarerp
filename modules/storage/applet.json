@@ -37,7 +37,8 @@
     "fs:local:read",
     "fs:local:write",
     "native:capabilities",
-    "media:read"
+    "media:read",
+    "methods:invoke"
   ],
   "categories": [
     {
