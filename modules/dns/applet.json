@@ -678,6 +678,23 @@
           "method": "@rightplace/cloudflare-dns.changeDnsRecords"
         }
       ]
+    },
+    {
+      "id": "why-a-site-does-not-open",
+      "title": "Find out why a website does not open",
+      "description": "Follows domain, DNS record, tunnel, https setting and access rules at Cloudflare to the cause of an error; changes nothing. Use for \"why is my site down\", \"error 522\", \"too many redirects\", \"the tunnel address does not work\".",
+      "path": "skills/why-a-site-does-not-open.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-dns.listZones"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listDnsRecords"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.getZoneSettings"
+        }
+      ]
     }
   ],
   "events": {
