@@ -76,6 +76,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             let full = method["name"].as_str().unwrap();
             let verb = full.split_once('.').unwrap().1;
             let destructive = method["tags"].as_array().unwrap().contains(&json!("safety:destructive"));
+            assert_eq!(method["approvalAuthenticate"] == true, crate::approval::names_a_whole_thing(full), "{full}: the name and the system's question belong together");
             match method["approval"].as_str() {
                 Some("ask") => {
                     asking += 1;
@@ -113,7 +114,14 @@ fn whole_buckets_and_databases_go_only_where_that_is_allowed_and_by_their_name()
     for (method, params) in calls("other").into_iter().skip(1) {
         assert_eq!(ask(method, params)["answer"], "refuse", "{method}");
     }
-    assert_eq!(ask("storage.deleteBucket", json!({ "name": "site" }))["answer"], "ask");
+    let answer = ask("storage.deleteBucket", json!({ "name": "site" }));
+    assert_eq!((&answer["answer"], &answer["typeName"]), (&json!("ask"), &json!("site")));
+    assert_eq!(ask("storage.deleteObjects", json!({ "bucket": "site", "keys": ["a"] }))["typeName"], Value::Null);
+    // Another Applet is told that its yes lasts, except by a RightPlace that lets nobody keep this one.
+    for (once, lasts) in [(false, true), (true, false)] {
+        let answer = check(&ctx(), json!({ "method": "@rightplace/cloudflare-storage.deleteBucket", "params": { "resourceId": "C1", "name": "site" }, "caller": { "kind": "applet", "once": once } })).unwrap();
+        assert_eq!(answer["warning"].as_str().unwrap().contains("from now on"), lasts);
+    }
     // The general request is no way around it.
     for params in [json!({ "method": "DELETE", "path": "r2/buckets/site", "accountScoped": true }), json!({ "method": "DELETE", "path": "/accounts/acc/d1/database/d1/" })] {
         assert_eq!(ask("core.apiRequest", params)["reason"], crate::deletion::BY_ITS_METHOD);

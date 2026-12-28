@@ -1048,7 +1048,15 @@ fn question(call: &Call, method: &str) -> Q {
     }
 }
 
-/// `{method, params, caller: {kind}}`, and `ended` once an approved call is over. An agent is asked
+/// What the manifest marks with `approvalAuthenticate`: the person types the name and proves to the
+/// system who they are (owner, 2026-12-28). `whole` has compared the name with Cloudflare's.
+const WHOLE: [&str; 4] = ["deleteBucket", "deleteD1Database", "deleteKvNamespace", "deleteHyperdriveConfig"];
+
+pub(crate) fn names_a_whole_thing(method: &str) -> bool {
+    method.strip_prefix("@rightplace/cloudflare-storage.").is_some_and(|verb| WHOLE.contains(&verb))
+}
+
+/// `{method, params, caller: {kind, once}}`, and `ended` once an approved call is over. An agent is asked
 /// about each call. Another Applet that works for the person is asked about once for each `action`,
 /// and only where there is something to warn of.
 pub fn check(ctx: &Ctx, params: Value) -> Result<Value, MethodError> {
@@ -1085,10 +1093,15 @@ pub fn check(ctx: &Ctx, params: Value) -> Result<Value, MethodError> {
     if which(&connection()?) != which(&call.server) {
         return refused("The Cloudflare account was switched in the meantime. Nothing was changed.");
     }
-    Ok(asked(ask, account, &which(&call.server), for_an_applet))
+    // `once`: a RightPlace that lets nobody keep this yes.
+    let mut answer = asked(ask, account, &which(&call.server), for_an_applet && params["caller"]["once"] != true);
+    if names_a_whole_thing(method) {
+        answer["typeName"] = given["name"].clone();
+    }
+    Ok(answer)
 }
 
-fn asked(ask: Ask, account: Option<String>, which: &str, for_an_applet: bool) -> Value {
+fn asked(ask: Ask, account: Option<String>, which: &str, lasts: bool) -> Value {
     let place = account.map(|name| format!(" in Cloudflare account {name}")).unwrap_or_default();
     let whole = format!("{}{place}", ask.title);
     let (mut title, label) = (visible(&whole), visible(&ask.label));
@@ -1099,7 +1112,7 @@ fn asked(ask: Ask, account: Option<String>, which: &str, for_an_applet: bool) ->
     }
     let mut notes = Vec::new();
     // Before the yes RightPlace shows nothing of what a lasting one covers.
-    if for_an_applet {
+    if lasts {
         notes.push(format!("If you approve, this Applet may do this from now on without asking: {label}{}.", visible(&place)));
     }
     if visible(&whole) != whole || items.iter().any(|item| visible(item) != *item) {
