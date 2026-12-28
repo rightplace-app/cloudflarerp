@@ -9,8 +9,8 @@ import { Cloud } from "lucide-react";
 import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
 import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
-import { StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
-import { OVERVIEW_ID, STORAGE_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
+import { PagesNavProvider, StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
+import { OVERVIEW_ID, PAGES_ROW, STORAGE_SLUG, WORKERS_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
 
 const SETTINGS_ROUTE = "/settings/cloud-servers";
 
@@ -68,11 +68,11 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     };
   }, [ctx, resourceId, slug]);
 
-  const { menu, nav, ready, handover, onAction: onStorageAction } = useStorageMenu(ctx, slug, connection === "assigned");
+  const { menu, nav, pagesNav, ready, handover, onAction: onStorageAction } = useStorageMenu(ctx, slug, connection === "assigned");
   const { place } = nav;
   const model = useMemo(
-    () => ({ ...cloudflareSidebarModel({ activeSlug: slug, connection, storage: menu, place }), carry: handover }),
-    [slug, connection, menu, place, handover],
+    () => ({ ...cloudflareSidebarModel({ activeSlug: slug, connection, storage: menu, place, onPages: pagesNav.pages }), carry: handover }),
+    [slug, connection, menu, place, pagesNav.pages, handover],
   );
   useSidebarHost({
     ctx,
@@ -80,10 +80,12 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     onAction: (action) => {
       const place = onStorageAction(action);
       if (place && slug === STORAGE_SLUG) return nav.go(place);
-      if (action.type !== "select" || action.id === slug) return;
+      if (action.type !== "select") return;
+      if (slug === WORKERS_SLUG && (action.id === PAGES_ROW || action.id === slug)) return pagesNav.go(action.id === PAGES_ROW);
+      if (action.id === slug) return;
       const request = cloudflareRowRequest(action.blockId, action.id, resourceId);
       // The next page starts with the menu as it is here.
-      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: place ? withOpen(handover.storageMenu, place.section) : handover.storageMenu, place } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
+      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: place ? withOpen(handover.storageMenu, place.section) : handover.storageMenu, place, ...(action.id === PAGES_ROW && { pages: true }) } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
     },
   });
 
@@ -97,7 +99,7 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     return (
       <>
         {error && <p role="alert" className="comp-cloudflare-frame__error px-4 py-2 text-destructive">{error}</p>}
-        <StorageNavProvider value={nav}><Fragment key={assignedKey}>{children}</Fragment></StorageNavProvider>
+        <StorageNavProvider value={nav}><PagesNavProvider value={pagesNav}><Fragment key={assignedKey}>{children}</Fragment></PagesNavProvider></StorageNavProvider>
       </>
     );
   }

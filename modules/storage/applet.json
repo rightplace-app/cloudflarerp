@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-storage",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "name": "Cloudflare Storage",
   "author": "RightPlace Team",
   "icon": "Database",
@@ -100,6 +100,44 @@
         },
         "required": [
           "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-storage.listBucketFacts",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "How much up to 10 R2 buckets hold (bytes, files), their public addresses, and the rules by which they delete files by themselves. Read-only.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Bucket names from listBuckets."
+          }
+        },
+        "required": [
+          "resourceId",
+          "buckets"
         ],
         "additionalProperties": false
       },
@@ -866,6 +904,7 @@
   ],
   "tools": [
     "@rightplace/cloudflare-storage.listBuckets",
+    "@rightplace/cloudflare-storage.listBucketFacts",
     "@rightplace/cloudflare-storage.listObjects",
     "@rightplace/cloudflare-storage.createBucket",
     "@rightplace/cloudflare-storage.deleteBucket",

@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import type { ColumnDef } from "@rightplace/smart-table";
+import { CfValueSkeleton } from "./CfSkeleton.js";
+import type { CfFact } from "./useCfFacts.js";
 
 export const DASH = "—";
 
@@ -45,6 +47,23 @@ export function numberColumn<T>(id: string, header: string, get: (row: T) => num
     ...options,
   };
 }
+
+/** A column read after the list: a bar until it is there, and the reason when it could not be read. */
+export function laterColumn<T, F>(column: ColumnDef<T>, factOf: (row: T) => CfFact<F>): ColumnDef<T> {
+  const { cell } = column;
+  return {
+    ...column,
+    cell: (props) => {
+      const fact = factOf(props.row);
+      if (!fact) return <CfValueSkeleton />;
+      const { error } = fact as { error?: string };
+      return error ? <span className="opacity-70" title={error}>Not readable</span> : cell?.(props);
+    },
+  };
+}
+
+/** The fact when it was read whole. */
+export const readFact = <F,>(fact: CfFact<F>): F | undefined => (fact && !(fact as { error?: string }).error ? (fact as F) : undefined);
 
 /** An ISO time, shown in the user's own time and filtered by day. */
 export function dateColumn<T>(id: string, header: string, get: (row: T) => string | null | undefined, options: Options<T> = {}): ColumnDef<T> {

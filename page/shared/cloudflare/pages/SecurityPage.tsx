@@ -27,6 +27,8 @@ const TOKEN_COLUMNS = [
   textColumn<CfServiceToken>("name", "Name", (t) => t.name, { width: 240, minWidth: 140 }),
   textColumn<CfServiceToken>("client", "Client ID", (t) => t.client_id, { width: 320 }),
   dateColumn<CfServiceToken>("expires", "Expires", (t) => t.expires_at),
+  dateColumn<CfServiceToken>("used", "Last used", (t) => t.last_seen_at),
+  dateColumn<CfServiceToken>("created", "Created", (t) => t.created_at),
 ];
 
 export default function SecurityPage({ ctx }: { ctx: AppletCtx }) {
@@ -55,6 +57,9 @@ export default function SecurityPage({ ctx }: { ctx: AppletCtx }) {
       textColumn<CfAccessApp>("domain", "Domain", (a) => a.domain, { width: 280 }),
       pickColumn("type", "Type", apps.rows, (a) => a.type),
       pickColumn("session", "Session", apps.rows, (a) => a.session_duration),
+      numberColumn<CfAccessApp>("policies", "Policies", (a) => a.policies?.length),
+      dateColumn<CfAccessApp>("updated", "Changed", (a) => a.updated_at),
+      dateColumn<CfAccessApp>("created", "Created", (a) => a.created_at),
     ],
     [apps.rows],
   );

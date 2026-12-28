@@ -76,6 +76,11 @@ export function CfOverviewSkeleton() {
   );
 }
 
+/** One value of a table that is still being read. */
+export function CfValueSkeleton() {
+  return <span role="status" aria-label="Loading"><style>{SHIMMER}</style><Bar width={64} /></span>;
+}
+
 /** A few lines inside a drawer. */
 export function CfLinesSkeleton({ label, lines = 3 }: { label: string; lines?: number }) {
   return (

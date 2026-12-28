@@ -9,8 +9,10 @@
 //! Node sidecar sent through `host-ctx.ts`.
 
 mod cf;
+mod facts;
 
 use cf::{acct_path, cf_api, cf_api_all, enc, log_activity, str_param, Req, R};
+use facts::{list_worker_addresses, list_worker_facts};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
@@ -20,6 +22,8 @@ rp_applet_guest::methods! {
     health => health,
     syncWorkers => sync_workers,
     listWorkers => list_workers,
+    listWorkerAddresses => list_worker_addresses,
+    listWorkerFacts => list_worker_facts,
     getWorker => get_worker,
     listWorkerSecrets => list_worker_secrets,
     putWorkerSecret => put_worker_secret,

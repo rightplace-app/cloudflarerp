@@ -8,10 +8,12 @@
 //! config) and `eventEmit`, with the params the Node sidecar sent through
 //! `host-ctx.ts`.
 
+mod bucket_facts;
 mod cf;
 mod objects;
 
 use cf::{acct_path, cf_api, cf_api_all, cf_api_page, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
+use bucket_facts::list_bucket_facts;
 use objects::{delete_objects, list_bucket_addresses, list_objects, put_object};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
@@ -21,6 +23,7 @@ pub(crate) const APPLET_ID: &str = "@rightplace/cloudflare-storage";
 rp_applet_guest::methods! {
     health => health,
     listBuckets => list_buckets,
+    listBucketFacts => list_bucket_facts,
     createBucket => create_bucket,
     deleteBucket => delete_bucket,
     putObject => put_object,

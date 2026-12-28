@@ -63,6 +63,20 @@ export interface CfWorkerScript {
   modified_on?: string;
   usage_model?: string;
   handlers?: string[];
+  last_deployed_from?: string;
+  observability?: { enabled?: boolean; logs?: { enabled?: boolean } } | null;
+}
+
+/** `listWorkerAddresses`. */
+export interface CfWorkerAddress { script: string; address: string; kind: "domain" | "route" }
+
+/** `listWorkerFacts`. */
+export interface CfWorkerFacts {
+  script: string;
+  address?: string;
+  bindings: Array<{ type: string; name: string; target: string | null }>;
+  schedules: string[];
+  error?: string;
 }
 
 export interface CfPagesProject {
@@ -72,7 +86,17 @@ export interface CfPagesProject {
   domains: string[];
   created_on: string;
   production_branch?: string;
-  latest_deployment?: { id: string; url?: string; created_on?: string };
+  framework?: string;
+  latest_deployment?: CfPagesDeployment | null;
+}
+
+export interface CfPagesDeployment {
+  id: string;
+  created_on?: string;
+  url?: string;
+  environment?: string;
+  latest_stage?: { name?: string; status?: string };
+  deployment_trigger?: { type?: string; metadata?: { branch?: string; commit_hash?: string; commit_message?: string } };
 }
 
 export interface CfQueue {
@@ -88,6 +112,16 @@ export interface CfR2Bucket {
   creation_date: string;
   location?: string;
   storage_class?: string;
+}
+
+/** `listBucketFacts`. */
+export interface CfBucketFacts {
+  bucket: string;
+  bytes: number;
+  files: number;
+  addresses: Array<{ url: string; kind: "domain" | "trial"; ready: boolean }>;
+  deletes: Array<{ prefix: string; days?: number; date?: string }>;
+  error?: string;
 }
 
 export interface CfD1Database {
@@ -144,6 +178,9 @@ export interface CfAccessApp {
   type?: string;
   session_duration?: string;
   created_at?: string;
+  updated_at?: string;
+  /** The policies come with the list. */
+  policies?: unknown[];
 }
 
 export interface CfAccessPolicy {
@@ -163,6 +200,7 @@ export interface CfServiceToken {
   client_id: string;
   created_at?: string;
   expires_at?: string;
+  last_seen_at?: string;
 }
 
 /** Capability areas probed by cloudflare-core.scanCapabilities. */

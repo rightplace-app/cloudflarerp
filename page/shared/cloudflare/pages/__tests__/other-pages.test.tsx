@@ -136,11 +136,14 @@ describe("Workers", () => {
   const answers: Answers = {
     syncWorkers: () => ({}),
     listWorkers: () => [{ id: "edge", modified_on: "2026-10-01T00:00:00Z", usage_model: "standard" }],
+    listWorkerFacts: ({ scriptNames }) => (scriptNames as string[]).map((script) => script === "cron" ? { script, error: "no access" }
+      : { script, address: `${script}.me.workers.dev`, schedules: ["0 * * * *"], bindings: [{ type: "d1", name: "DB", target: "d-1" }, { type: "secret_text", name: "API_KEY", target: null }] }),
+    listWorkerAddresses: () => [{ script: "edge", address: "api.example.com", kind: "domain" }],
     getWorker: () => ({ settings: { compatibility_date: "2026-01-01" } }),
     listWorkerSecrets: () => [{ name: "API_KEY" }],
     putWorkerSecret: () => ({}),
     deleteWorkerSecret: () => ({}),
-    listPagesProjects: () => [{ id: "p1", name: "site", subdomain: "site.pages.dev", domains: ["example.com"], created_on: "2026-10-01T00:00:00Z" }],
+    listPagesProjects: () => [{ id: "p1", name: "site", subdomain: "site.pages.dev", domains: ["site.pages.dev", "example.com"], created_on: "2026-10-01T00:00:00Z", latest_deployment: { id: "d", latest_stage: { status: "failure" }, deployment_trigger: { metadata: { commit_message: "Fix the menu\nmore" } } } }],
     listPagesDeployments: () => ({ result: [{ id: "abcdef123456", url: "https://abcdef.site.pages.dev" }] }),
     listQueues: () => [{ queue_id: "q1", queue_name: "mail", producers_total_count: 2 }],
     createQueue: () => ({}),
@@ -162,7 +165,7 @@ describe("Workers", () => {
     await confirm();
     expect(page.last("deleteWorkerSecret")).toEqual({ scriptName: "edge", name: "API_KEY" });
     await page.press("Refresh");
-    expect(page.names().at(-1)).toBe("listWorkers");
+    expect(page.names().filter((name) => name === "listWorkers")).toHaveLength(2);
   });
 
   it("tells that a secret was not deleted, even after another Worker was opened", async () => {
@@ -180,12 +183,33 @@ describe("Workers", () => {
   });
 
   it("leads from a Pages project to its deployments", async () => {
-    page = await openPage(WorkersPage, "cloudflare-workers", answers);
-    await page.press("Pages");
+    const Framed = ({ ctx }: { ctx: AppletCtx }) => <CloudflareFrame ctx={ctx} slug="cloudflare-workers"><WorkersPage ctx={ctx} /></CloudflareFrame>;
+    page = await openPage(Framed, "cloudflare-workers", answers);
+    expect(page.has("Pages", page.container)).toBe(false); // it is a menu of its own
+    const toPages = () => page.menu({ type: "select", blockId: "cloudflare-modules", id: "cloudflare-pages", ids: ["cloudflare-pages"], modified: false });
+    await toPages();
+    expect(JSON.stringify(page.sidebar.model)).toContain('"selected":["cloudflare-pages"]');
+    expect(page.sidebar.opened).toEqual([]);
+    expect(page.row("p1").textContent).toContain("example.com");
+    expect(page.row("p1").textContent).toContain("Failed");
+    expect(page.row("p1").textContent).toContain("Fix the menu");
     await page.press("Deployments", page.row("p1"));
     expect(page.last("listPagesDeployments")).toEqual({ projectName: "site" });
     await page.press("Open", page.row("abcdef123456"));
     expect(page.drawer()!.textContent).toContain("https://abcdef.site.pages.dev");
+    await toPages(); // asked for again: the list
+    expect(page.rowIds()).toEqual(["p1"]);
+    await page.menu({ type: "select", blockId: "cloudflare-modules", id: "cloudflare-workers", ids: ["cloudflare-workers"], modified: false });
+    expect(page.rowIds()).toEqual(["edge"]);
+  });
+
+  it("says where each Worker is reached and what it is connected to, and which could not be read", async () => {
+    page = await openPage(WorkersPage, "cloudflare-workers", { ...answers, listWorkers: () => [{ id: "edge" }, { id: "cron" }] });
+    expect(page.last("listWorkerFacts")).toEqual({ scriptNames: ["edge", "cron"] });
+    const text = page.row("edge").textContent!;
+    for (const part of ["api.example.com, edge.me.workers.dev", "D1 DB", "0 * * * *"]) expect(text).toContain(part);
+    expect(text).not.toContain("API_KEY");
+    expect(page.row("cron").textContent).toContain("Not readable");
   });
 
   it("creates and deletes queues", async () => {
@@ -256,6 +280,7 @@ describe("Zero Trust", () => {
 
 describe("Storage", () => {
   const answers: Answers = {
+    listBucketFacts: ({ buckets }) => (buckets as string[]).map((bucket) => ({ bucket, bytes: 24860494416, files: 745, deletes: [{ prefix: "tmp/", days: 30 }], addresses: [{ url: "https://files.example.com", kind: "domain", ready: true }] })),
     listBuckets: () => [{ name: "media", creation_date: "2026-10-01T00:00:00Z" }],
     createBucket: () => ({}),
     deleteBucket: () => ({}),
@@ -281,6 +306,16 @@ describe("Storage", () => {
     deleteHyperdriveConfig: () => ({}),
   };
   const open = async () => (page = await openPage(Storage, "cloudflare-storage", answers));
+
+  it("shows how much each bucket holds, where it is read and what it deletes", async () => {
+    let answer!: () => void;
+    const slow = new Promise<void>((done) => { answer = done; });
+    page = await openPage(Storage, "cloudflare-storage", { ...answers, listBucketFacts: async (params) => { await slow; return answers.listBucketFacts(params); } });
+    expect(page.row("media").querySelector('[aria-label="Loading"]')).not.toBeNull(); // the list does not wait
+    answer();
+    await page.settle(20);
+    for (const part of ["23 GB", "745", "files.example.com", "tmp/ after 30 days"]) expect(page.row("media").textContent).toContain(part);
+  });
 
   it("creates and deletes in each section with the calls it made before", async () => {
     await open();

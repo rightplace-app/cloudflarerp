@@ -1,6 +1,6 @@
-// Three sections behind tabs: Workers | Pages (and the deployments of one project) | Queues.
+// Two menus of the sidebar: Workers (with Queues behind a tab), and Pages with the deployments of one project.
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input, Label, Modal } from "@rightplace/ui";
 import { FileCode, Layers, ListTree, Plus, Rocket, Trash2, Zap } from "lucide-react";
@@ -10,11 +10,13 @@ import { CfDetails, CfFacts, CfMiniList, CfNameForm, CfSection, DeleteButton } f
 import { CfCrumb, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
-import { dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
+import { DASH, dateColumn, formatDate, laterColumn, numberColumn, pickColumn, readFact, statusTone, textColumn } from "../../cloudflare/components/columns.js";
 import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
+import { useCfFacts, type CfFact } from "../../cloudflare/components/useCfFacts.js";
 import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
 import { useDraftGuard } from "../../cloudflare/components/useDraftGuard.js";
-import type { CfCapabilityArea, CfPagesProject, CfQueue, CfWorkerScript } from "../../cloudflare/lib/types.js";
+import { usePagesNav } from "../../cloudflare/components/useStorageMenu.js";
+import type { CfCapabilityArea, CfPagesDeployment, CfPagesProject, CfQueue, CfWorkerAddress, CfWorkerFacts, CfWorkerScript } from "../../cloudflare/lib/types.js";
 
 const W = "@rightplace/cloudflare-workers";
 const BEM = "comp-cloudflare-workers";
@@ -25,22 +27,27 @@ const SECTIONS: Array<{ id: Section; label: string; area: CfCapabilityArea }> = 
   { id: "pages", label: "Pages", area: "pages" },
   { id: "queues", label: "Queues", area: "queues" },
 ];
+const TABS = [{ id: "workers", label: "Workers" }, { id: "queues", label: "Queues" }] as const;
 
 interface WorkerSecret {
   name: string;
 }
-interface PagesDeployment {
-  id: string;
-  created_on?: string;
-  url?: string;
-  environment?: string;
-}
 
-const PROJECT_COLUMNS = [
-  textColumn<CfPagesProject>("name", "Project", (p) => p.name, { width: 260, minWidth: 160 }),
-  textColumn<CfPagesProject>("subdomain", "Subdomain", (p) => p.subdomain, { width: 260 }),
-  dateColumn<CfPagesProject>("latest", "Latest deploy", (p) => p.latest_deployment?.created_on),
-];
+const scriptOf = (fact: CfWorkerFacts) => fact.script;
+
+/** What a Worker is connected to, by the name its code uses; variables and secrets are no connection. */
+const KINDS: Record<string, string> = { d1: "D1", r2_bucket: "R2", kv_namespace: "KV", queue: "Queue", service: "Worker", durable_object_namespace: "Durable Object", hyperdrive: "Hyperdrive", ai: "AI", vectorize: "Vectorize", analytics_engine: "Analytics", browser: "Browser", send_email: "Email", workflow: "Workflow" };
+const connections = (facts?: CfWorkerFacts) =>
+  facts?.bindings.filter((b) => KINDS[b.type]).map((b) => `${KINDS[b.type]} ${b.type === "r2_bucket" || b.type === "service" || b.type === "queue" ? b.target ?? b.name : b.name}`).join(", ");
+
+const RESULTS: Record<string, string> = { success: "Done", failure: "Failed", active: "Running", canceled: "Stopped", idle: "Waiting", skipped: "Skipped" };
+const resultOf = (d?: CfPagesDeployment | null) => (d?.latest_stage?.status ? RESULTS[d.latest_stage.status] ?? d.latest_stage.status : undefined);
+const resultCell = ({ value }: { value: unknown }) =>
+  value ? <span className={value === "Failed" ? "text-destructive" : statusTone(value === "Done" ? "active" : undefined)}>{String(value)}</span> : <span className="opacity-70">{DASH}</span>;
+const commitOf = (d?: CfPagesDeployment | null) => d?.deployment_trigger?.metadata?.commit_message?.split("\n")[0];
+const branchOf = (d?: CfPagesDeployment | null) => d?.deployment_trigger?.metadata?.branch;
+/** Its own domains; the pages.dev one stands in the next column. */
+const ownDomains = (p: CfPagesProject) => p.domains?.filter((domain) => domain !== p.subdomain).join(", ");
 const QUEUE_COLUMNS = [
   textColumn<CfQueue>("name", "Queue", (q) => q.queue_name, { width: 280, minWidth: 160 }),
   numberColumn<CfQueue>("producers", "Producers", (q) => q.producers_total_count ?? 0),
@@ -51,7 +58,9 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
   const { busy, error, setError, runAction } = useAsyncAction();
   const { draft, discardModal } = useDraftGuard();
-  const [section, setSection] = useState<Section>("workers");
+  const [tab, setSection] = useState<"workers" | "queues">("workers");
+  const { pages, asked, setGuard } = usePagesNav();
+  const section: Section = pages ? "pages" : tab;
   const [project, setProject] = useState<CfPagesProject | null>(null);
 
   const load = useMemo(
@@ -67,7 +76,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
     () =>
       projectName
         ? async () => {
-            const res = await call<{ result?: PagesDeployment[] } | PagesDeployment[]>(`${W}.listPagesDeployments`, { projectName });
+            const res = await call<{ result?: CfPagesDeployment[] } | CfPagesDeployment[]>(`${W}.listPagesDeployments`, { projectName });
             return Array.isArray(res) ? res : res?.result;
           }
         : null,
@@ -78,19 +87,52 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
   const queues = useCfList(ctx, load.queues);
   const deployments = useCfList(ctx, loadDeployments);
 
-  const workerColumns = useMemo(
-    () => [
+  const readFacts = useCallback((scriptNames: string[]) => call<CfWorkerFacts[]>(`${W}.listWorkerFacts`, { scriptNames }), [call]);
+  const facts = useCfFacts(workers.rows.map((w) => w.id), readFacts, scriptOf);
+  const hasWorkers = workers.rows.length > 0;
+  const loadAddresses = useMemo(() => (hasWorkers ? () => call<CfWorkerAddress[]>(`${W}.listWorkerAddresses`) : null), [call, hasWorkers]);
+  const { rows: addressRows, ready: addressesReady, error: addressError, reload: reloadAddresses } = useCfList(ctx, loadAddresses, false);
+  const workerColumns = useMemo(() => {
+    const rawFactOf = (w: CfWorkerScript) => facts.of(w.id);
+    const factOf = (w: CfWorkerScript) => readFact(rawFactOf(w));
+    // Both the domains and the script's own answer say where it is reached.
+    const addressFactOf = (w: CfWorkerScript): CfFact<object> => (!addressesReady ? undefined : addressError ? { error: addressError } : rawFactOf(w));
+    const reached = (w: CfWorkerScript) =>
+      [...new Set([...addressRows.filter((one) => one.script === w.id).map((one) => one.address), factOf(w)?.address])].filter(Boolean).join(", ");
+    return [
       textColumn<CfWorkerScript>("name", "Script", (w) => w.id, { width: 280, minWidth: 160 }),
+      laterColumn(textColumn<CfWorkerScript>("address", "Address", reached, { width: 280 }), addressFactOf),
+      laterColumn(textColumn<CfWorkerScript>("connected", "Connected to", (w) => connections(factOf(w)), { width: 240 }), rawFactOf),
+      laterColumn(textColumn<CfWorkerScript>("schedule", "Schedule", (w) => factOf(w)?.schedules.join(", "), { width: 140 }), rawFactOf),
+      pickColumn("logs", "Logs", workers.rows, (w) => (w.observability?.enabled || w.observability?.logs?.enabled ? "On" : "Off"), { width: 90 }),
       dateColumn<CfWorkerScript>("modified", "Modified", (w) => w.modified_on),
+      dateColumn<CfWorkerScript>("created", "Created", (w) => w.created_on),
       pickColumn("usage", "Usage model", workers.rows, (w) => w.usage_model),
+    ];
+  }, [workers.rows, facts, addressRows, addressesReady, addressError]);
+  const projectColumns = useMemo(
+    () => [
+      textColumn<CfPagesProject>("name", "Project", (p) => p.name, { width: 220, minWidth: 140 }),
+      textColumn<CfPagesProject>("domains", "Domains", ownDomains, { width: 260 }),
+      textColumn<CfPagesProject>("subdomain", "Subdomain", (p) => p.subdomain, { width: 230 }),
+      pickColumn("result", "Last deploy", projects.rows, (p) => resultOf(p.latest_deployment), { cell: resultCell }),
+      dateColumn<CfPagesProject>("latest", "Deployed", (p) => p.latest_deployment?.created_on),
+      pickColumn("branch", "Branch", projects.rows, (p) => p.production_branch),
+      textColumn<CfPagesProject>("commit", "Last change", (p) => commitOf(p.latest_deployment), { width: 320 }),
+      pickColumn("framework", "Framework", projects.rows, (p) => p.framework),
+      dateColumn<CfPagesProject>("created", "Created", (p) => p.created_on),
     ],
-    [workers.rows],
+    [projects.rows],
   );
   const deploymentColumns = useMemo(
     () => [
-      textColumn<PagesDeployment>("id", "Deployment", (d) => d.id, { width: 180, cell: ({ value }) => String(value).slice(0, 8) }),
-      dateColumn<PagesDeployment>("created", "Created", (d) => d.created_on),
-      textColumn<PagesDeployment>("url", "URL", (d) => d.url, { width: 360 }),
+      textColumn<CfPagesDeployment>("id", "Deployment", (d) => d.id, { width: 130, cell: ({ value }) => String(value).slice(0, 8) }),
+      pickColumn("result", "Result", deployments.rows, resultOf, { cell: resultCell }),
+      dateColumn<CfPagesDeployment>("created", "Created", (d) => d.created_on),
+      pickColumn("environment", "For", deployments.rows, (d) => d.environment),
+      pickColumn("branch", "Branch", deployments.rows, branchOf),
+      textColumn<CfPagesDeployment>("commit", "Change", commitOf, { width: 320 }),
+      textColumn<CfPagesDeployment>("url", "URL", (d) => d.url, { width: 320 }),
     ],
     [deployments.rows],
   );
@@ -100,14 +142,19 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
   const clearError = () => setError(null);
   const shared = { ctx, resourceId, busy, runAction, draft, clearError };
   const go = (move: () => void) => draft.guard(() => { clearError(); move(); });
+  // The sidebar leads here too: it asks about unsaved text first, and starts at the list.
+  useEffect(() => setGuard((next) => draft.guard(() => { setError(null); next(); })), [setGuard, draft, setError]);
+  useEffect(() => setProject(null), [asked]);
 
   return (
     <div className={`${BEM} flex h-full flex-col overflow-hidden bg-background`}>
       <CfPageBar bem={BEM}>
         {project ? (
           <CfCrumb bem={BEM} back="Pages" title={project.name} onBack={() => go(() => setProject(null))} />
+        ) : section === "pages" ? (
+          <span className="font-medium">Pages</span>
         ) : (
-          <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
+          <CfTabs bem={BEM} tabs={TABS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
       </CfPageBar>
 
@@ -126,7 +173,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
               rowLabel={(w) => w.id}
               columns={workerColumns}
               emptyText="No Workers. Deploy with wrangler; this view inspects scripts + manages secrets."
-              onRefresh={() => void workers.reload()}
+              onRefresh={() => { facts.again(); void reloadAddresses(); void workers.reload(); }}
               renderDetail={(w) => (
                 <WorkerDetail ctx={ctx} call={call} resourceId={resourceId} worker={w} busy={busy} error={error} clearError={clearError} runAction={runAction} />
               )}
@@ -144,7 +191,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
               list={projects}
               rowKey="id"
               rowLabel={(p) => p.name}
-              columns={PROJECT_COLUMNS}
+              columns={projectColumns}
               emptyText="No Pages projects."
               onRefresh={() => void projects.reload()}
               child={{ label: "Deployments", open: (p) => go(() => setProject(p)) }}
@@ -174,7 +221,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
           )}
 
           {section === "pages" && project && (
-            <CfRecordsView<PagesDeployment>
+            <CfRecordsView<CfPagesDeployment>
               {...shared}
               bem={`${BEM}__deployments`}
               rpType="cloudflare.pages-deployment"
@@ -190,7 +237,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
               renderDetail={(d) => (
                 <CfDetails>
                   <CfSection title="Deployment">
-                    <CfFacts facts={[["Created", formatDate(d.created_on)], ["URL", d.url], ["Environment", d.environment], ["Deployment ID", d.id]]} />
+                    <CfFacts facts={[["Created", formatDate(d.created_on)], ["URL", d.url], ["Environment", d.environment], ["Result", resultOf(d)], ["Branch", branchOf(d)], ["Change", d.deployment_trigger?.metadata?.commit_message], ["Commit", d.deployment_trigger?.metadata?.commit_hash], ["Deployment ID", d.id]]} />
                   </CfSection>
                 </CfDetails>
               )}

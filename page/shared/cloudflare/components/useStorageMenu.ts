@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AppletCtx, SidebarAction } from "@rightplace/applet-sdk/v2";
 import { callMethod } from "../lib/callMethod.js";
 import {
-  EMPTY_STORAGE_MENU, STORAGE_BLOCK, STORAGE_SECTIONS, STORAGE_SLUG, readHandover, storagePlaceOf,
+  EMPTY_STORAGE_MENU, STORAGE_BLOCK, STORAGE_SECTIONS, STORAGE_SLUG, WORKERS_SLUG, readHandover, storagePlaceOf,
   type Handover, type StorageChild, type StorageMenu, type StoragePlace, type StorageSection,
 } from "../lib/cloudflare-host-sidebar.js";
 
@@ -20,6 +20,31 @@ export interface StorageNav {
   publish: (section: StorageSection, children: StorageChild[]) => void;
   /** Asked before the page leaves its place (unsaved changes). */
   setGuard: (guard: (next: () => void) => void) => void;
+}
+
+/** Which half of the Workers module shows: Workers and Queues, or Pages. */
+export interface PagesNav {
+  pages: boolean;
+  /** Counts the times somebody asked: asked for again, a half starts at its list. */
+  asked: number;
+  go: (pages: boolean) => void;
+  setGuard: (guard: (next: () => void) => void) => void;
+}
+const PagesNavContext = createContext<PagesNav | null>(null);
+export const PagesNavProvider = PagesNavContext.Provider;
+
+function usePagesPlace(): PagesNav {
+  const [at, setAt] = useState({ pages: false, asked: 0 });
+  const guard = useRef<(next: () => void) => void>((next) => next());
+  const go = useCallback((pages: boolean) => guard.current(() => setAt((now) => ({ pages, asked: now.asked + 1 }))), []);
+  const setGuard = useCallback((next: (run: () => void) => void) => { guard.current = next; }, []);
+  return useMemo(() => ({ ...at, go, setGuard }), [at, go, setGuard]);
+}
+
+export function usePagesNav(): PagesNav {
+  const given = useContext(PagesNavContext);
+  const own = usePagesPlace();
+  return given ?? own;
 }
 
 const StorageNavContext = createContext<StorageNav | null>(null);
@@ -53,6 +78,8 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
   latest.current = menu;
   const at = usePlace(null);
   const { go } = at;
+  const pagesNav = usePagesPlace();
+  const { go: goPages } = pagesNav;
   /** What the last page handed over was read: before that nothing is drawn, so the menu does not jump. */
   const [ready, setReady] = useState(false);
 
@@ -60,13 +87,14 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
     let live = true;
     void Promise.resolve(ctx.sdk?.workspaces?.takeSeed?.()).catch(() => null).then((seed) => {
       if (!live) return;
-      const { storageMenu, place } = readHandover(seed);
+      const { storageMenu, place, pages } = readHandover(seed);
       setMenu((now) => ({ ...now, ...storageMenu }));
       if (place) go(place);
+      if (pages) goPages(true);
       setReady(true);
     });
     return () => { live = false; };
-  }, [ctx, go]);
+  }, [ctx, go, goPages]);
 
   const publish = useCallback((section: StorageSection, children: StorageChild[]) => {
     setMenu((now) => ({
@@ -106,9 +134,9 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
   }, [load]);
 
   const handover = useMemo<Handover>(
-    () => ({ storageMenu: { expanded: menu.expanded, children: menu.children }, ...(slug === STORAGE_SLUG && { place: at.place }) }),
-    [menu.expanded, menu.children, at.place, slug],
+    () => ({ storageMenu: { expanded: menu.expanded, children: menu.children }, ...(slug === STORAGE_SLUG && { place: at.place }), ...(slug === WORKERS_SLUG && pagesNav.pages && { pages: true }) }),
+    [menu.expanded, menu.children, at.place, slug, pagesNav.pages],
   );
   const nav = useMemo<StorageNav>(() => ({ ...at, publish }), [at, publish]);
-  return { menu, nav, ready, handover, onAction };
+  return { menu, nav, pagesNav, ready, handover, onAction };
 }

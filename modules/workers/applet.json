@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-workers",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "name": "Cloudflare Workers",
   "author": "RightPlace Team",
   "icon": "Zap",
@@ -132,6 +132,72 @@
         },
         "required": [
           "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-workers.listWorkerAddresses",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "The domains and routes that lead to each Worker of the account: script, address, kind. Read-only.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-workers.listWorkerFacts",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "What up to 10 Workers are connected to (D1, R2, KV, queues, other Workers), their cron schedules and their workers.dev address. Read-only.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "scriptNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Script names from listWorkers."
+          }
+        },
+        "required": [
+          "resourceId",
+          "scriptNames"
         ],
         "additionalProperties": false
       },
@@ -460,6 +526,8 @@
   "tools": [
     "@rightplace/cloudflare-workers.syncWorkers",
     "@rightplace/cloudflare-workers.listWorkers",
+    "@rightplace/cloudflare-workers.listWorkerAddresses",
+    "@rightplace/cloudflare-workers.listWorkerFacts",
     "@rightplace/cloudflare-workers.getWorker",
     "@rightplace/cloudflare-workers.listWorkerSecrets",
     "@rightplace/cloudflare-workers.putWorkerSecret",

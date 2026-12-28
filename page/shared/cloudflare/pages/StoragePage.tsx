@@ -2,7 +2,7 @@
 // D1 opens the full db-table editor (table browser + SQL console) via the
 // shared SQLite-over-runSql adapter; KV opens a namespace's keys.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Textarea } from "@rightplace/ui";
 import { DbTable, createSqliteRunnerAdapter } from "@rightplace/db-table";
@@ -13,15 +13,18 @@ import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfChangedElsewhere, CfDetails, CfFacts, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
 import { CfCrumb, CfPageBar } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
-import { DASH, dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
+import { DASH, dateColumn, formatDate, numberColumn, laterColumn, pickColumn, readFact, textColumn } from "../../cloudflare/components/columns.js";
 import { useCfDetail, useCfList, type CfList } from "../../cloudflare/components/useCfData.js";
 import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
 import { useDraft, useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
 import { R2Files } from "./R2Files.js";
+import { useCfFacts } from "../../cloudflare/components/useCfFacts.js";
 import { useStorageNav } from "../../cloudflare/components/useStorageMenu.js";
 import { STORAGE_SECTIONS, type StorageSection } from "../../cloudflare/lib/cloudflare-host-sidebar.js";
 import { cfErrorMessage } from "../../cloudflare/lib/formatError.js";
+import { sizeOf } from "../../cloudflare/lib/r2Files.js";
 import type {
+  CfBucketFacts,
   CfCapabilityArea,
   CfD1Database,
   CfHyperdriveConfig,
@@ -42,6 +45,11 @@ const SECTIONS: Record<StorageSection, { title: string; label: string; area: CfC
 };
 
 const sizeLabel = (bytes?: number) => (bytes ? `${Math.round(bytes / 1024)} KB` : "");
+const bucketOf = (fact: CfBucketFacts) => fact.bucket;
+const hostOf = (url: string) => url.replace(/^https:\/\//, "");
+/** "tmp/ after 30 days", one for each rule. */
+const deletesText = (deletes: CfBucketFacts["deletes"]) =>
+  deletes.map((rule) => `${rule.prefix || "All files"} ${rule.days !== undefined ? `after ${rule.days} ${rule.days === 1 ? "day" : "days"}` : `on ${rule.date?.slice(0, 10) ?? "a date"}`}`).join(", ");
 const originHost = (c: CfHyperdriveConfig) => String((c.origin as { host?: string } | undefined)?.host ?? "");
 
 const NAMESPACE_COLUMNS = [
@@ -138,13 +146,23 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
     });
   }, [d1Db, call]);
 
+  const readBuckets = useCallback((names: string[]) => call<CfBucketFacts[]>(`${ST}.listBucketFacts`, { buckets: names }), [call]);
+  const bucketFacts = useCfFacts(buckets.rows.map((b) => b.name), readBuckets, bucketOf);
   const bucketColumns = useMemo(
-    () => [
+    () => {
+      const rawFactOf = (b: CfR2Bucket) => bucketFacts.of(b.name);
+      const factOf = (b: CfR2Bucket) => readFact(rawFactOf(b));
+      return [
       textColumn<CfR2Bucket>("name", "Bucket", (b) => b.name, { width: 280, minWidth: 160 }),
+      laterColumn(numberColumn<CfR2Bucket>("size", "Size", (b) => factOf(b)?.bytes, { cell: ({ value }) => (value == null ? DASH : sizeOf(value as number)) }), rawFactOf),
+      laterColumn(numberColumn<CfR2Bucket>("files", "Files", (b) => factOf(b)?.files, { cell: ({ value }) => (value == null ? DASH : (value as number).toLocaleString()) }), rawFactOf),
+      laterColumn(textColumn<CfR2Bucket>("address", "Public address", (b) => factOf(b)?.addresses.map((one) => hostOf(one.url)).join(", "), { width: 260 }), rawFactOf),
+      laterColumn(textColumn<CfR2Bucket>("deletes", "Deletes by itself", (b) => deletesText(factOf(b)?.deletes ?? []), { width: 190 }), rawFactOf),
       dateColumn<CfR2Bucket>("created", "Created", (b) => b.creation_date),
       pickColumn("location", "Location", buckets.rows, (b) => b.location ?? "auto"),
-    ],
-    [buckets.rows],
+      ];
+    },
+    [buckets.rows, bucketFacts],
   );
 
   const removal = (label: string, method: string, params: Record<string, unknown>, reload: () => Promise<void>) => ({
@@ -213,7 +231,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               rowLabel={(b) => b.name}
               columns={bucketColumns}
               emptyText="No R2 buckets."
-              onRefresh={() => void buckets.reload()}
+              onRefresh={() => { bucketFacts.again(); void buckets.reload(); }}
               add={creation("New bucket", "New R2 bucket", "Name", "my-bucket", "createBucket", "name", buckets.reload)}
               remove={(b) => removal(`bucket ${b.name}`, "deleteBucket", { name: b.name }, buckets.reload)}
               renderDetail={(b, { askRemove }) => (

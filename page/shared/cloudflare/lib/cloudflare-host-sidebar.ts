@@ -30,6 +30,10 @@ export const CLOUDFLARE_MODULES: readonly CloudflareModule[] = [
   { slug: "cloudflare-security", label: "Zero Trust", icon: "Shield" },
 ];
 
+export const WORKERS_SLUG = "cloudflare-workers";
+/** Pages is part of the Workers module and has a menu of its own (owner, 2026-12-28). */
+export const PAGES_ROW = "cloudflare-pages";
+
 export type StorageSection = "r2" | "d1" | "kv" | "hyperdrive";
 
 /** Where the Storage page is: a whole list, one item of it, or a folder in a bucket (`2026/12/`). */
@@ -87,8 +91,10 @@ export function cloudflareSidebarModel(input: {
   connection: ConnectionState;
   storage?: StorageMenu;
   place?: StoragePlace | null;
+  /** The Workers module shows its Pages half. */
+  onPages?: boolean;
 }): SidebarModel {
-  const { activeSlug, connection, storage = EMPTY_STORAGE_MENU, place } = input;
+  const { activeSlug, connection, storage = EMPTY_STORAGE_MENU, place, onPages } = input;
   const onStorage = activeSlug === STORAGE_SLUG;
   // An item the menu does not show (a KV namespace, a closed parent) is marked by its parent.
   const shown = place && place.item !== undefined && storage.expanded.includes(place.section)
@@ -108,8 +114,11 @@ export function cloudflareSidebarModel(input: {
       {
         type: "list",
         id: MODULES_BLOCK,
-        selected: activeSlug === OVERVIEW_ID || onStorage ? [] : [activeSlug],
-        items: CLOUDFLARE_MODULES.filter(({ slug }) => slug !== STORAGE_SLUG).map(({ slug, label, icon }) => ({ id: slug, label, icon })),
+        selected: activeSlug === OVERVIEW_ID || onStorage ? [] : [activeSlug === WORKERS_SLUG && onPages ? PAGES_ROW : activeSlug],
+        items: CLOUDFLARE_MODULES.filter(({ slug }) => slug !== STORAGE_SLUG).flatMap(({ slug, label, icon }) => [
+          { id: slug, label, icon },
+          ...(slug === WORKERS_SLUG ? [{ id: PAGES_ROW, label: "Pages", icon: "Layers" }] : []),
+        ]),
       },
       {
         type: "section",
@@ -144,12 +153,13 @@ const modulePath = (slug: string, resourceId: string) => `/tab/applet/@rightplac
 export function cloudflareRowRequest(blockId: string, id: string, resourceId: string) {
   if (blockId === MAIN_BLOCK && id === OVERVIEW_ID) return { resourceId };
   if (blockId === STORAGE_BLOCK) return { resourceId, tabPath: modulePath(STORAGE_SLUG, resourceId) };
+  if (blockId === MODULES_BLOCK && id === PAGES_ROW) return { resourceId, tabPath: modulePath(WORKERS_SLUG, resourceId) };
   if (blockId === MODULES_BLOCK && CLOUDFLARE_MODULES.some((m) => m.slug === id)) return { resourceId, tabPath: modulePath(id, resourceId) };
   return null;
 }
 
 /** What one page hands the next (`seed`), or keeps for itself while its tab is hidden (`carry`). */
-export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null }
+export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null; pages?: boolean }
 
 /** The menu with this list open: whoever goes to it from another page sees its items. */
 export function withOpen(menu: Handover["storageMenu"], section: StorageSection): Handover["storageMenu"] {
@@ -160,13 +170,14 @@ export function withOpen(menu: Handover["storageMenu"], section: StorageSection)
 /** A handover is JSON from another build or page: what does not fit is left out. */
 export function readHandover(value: unknown): Handover {
   const isSection = (id: unknown): id is StorageSection => STORAGE_SECTIONS.some((s) => s.id === id);
-  const given = (value && typeof value === "object" ? value : {}) as { storageMenu?: { expanded?: unknown; children?: unknown }; place?: Partial<StoragePlace> | null };
+  const given = (value && typeof value === "object" ? value : {}) as { storageMenu?: { expanded?: unknown; children?: unknown }; place?: Partial<StoragePlace> | null; pages?: unknown };
   const children: StorageChildren = {};
   for (const [id, rows] of Object.entries(given.storageMenu?.children ?? {})) {
     if (isSection(id) && Array.isArray(rows)) children[id] = rows.filter((row): row is StorageChild => typeof row?.id === "string" && typeof row?.label === "string");
   }
   const place = given.place;
   return {
+    ...(given.pages === true && { pages: true }),
     storageMenu: { expanded: Array.isArray(given.storageMenu?.expanded) ? given.storageMenu.expanded.filter(isSection) : [], children },
     place: isSection(place?.section) ? { section: place.section, ...(typeof place.item === "string" && { item: place.item, label: typeof place.label === "string" ? place.label : place.item }), ...(typeof place.folder === "string" && { folder: place.folder }) } : null,
   };

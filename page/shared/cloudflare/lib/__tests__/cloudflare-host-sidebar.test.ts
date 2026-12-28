@@ -20,6 +20,8 @@ describe("Cloudflare sidebar", () => {
       resourceId: "r1",
       tabPath: "/tab/applet/@rightplace/cloudflare-dns/r1",
     });
+    // Pages is a menu of its own over the Workers module.
+    expect(cloudflareRowRequest("cloudflare-modules", "cloudflare-pages", "r1")?.tabPath).toBe("/tab/applet/@rightplace/cloudflare-workers/r1");
     expect(cloudflareRowRequest("cloudflare-modules", "other", "r1")).toBeNull();
   });
 });

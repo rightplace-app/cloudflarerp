@@ -65,7 +65,7 @@ fn head(text: &str) -> String {
 }
 
 /// `Number(text)` for a header value.
-fn js_number(v: &Value) -> f64 {
+pub(crate) fn js_number(v: &Value) -> f64 {
     let s = match v {
         Value::Number(n) => return n.as_f64().unwrap_or(f64::NAN),
         Value::String(s) => s.trim(),
