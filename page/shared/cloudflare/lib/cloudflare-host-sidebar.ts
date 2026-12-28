@@ -6,6 +6,7 @@
 // Hyperdrive open to their buckets, databases and configs; KV has too many for that. A bucket opens to its folders.
 
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
+import { lastPart, stepsOf } from "./r2Files.js";
 
 export const OVERVIEW_ID = "cloudflare-core";
 export const STORAGE_SLUG = "cloudflare-storage";
@@ -67,14 +68,13 @@ export const EMPTY_STORAGE_MENU: StorageMenu = { expanded: [], children: {}, fol
 export const rowId = ({ section, item, folder }: StoragePlace) => (item === undefined ? section : `${section}:${item}${folder ? `/${folder}` : ""}`);
 
 const note = (id: string, label: string): SidebarItem => ({ id, label, muted: true, icon: "Info" });
-const folderName = (folder: string) => folder.split("/").at(-2) || folder;
 
 /** A bucket, or a folder in it. Without `children` its folders were not read yet. */
 function folderRow(bucket: string, folder: string, menu: StorageMenu): SidebarItem {
   const id = rowId({ section: "r2", item: bucket, folder });
   const known = menu.folders[id];
   return {
-    id, label: folder ? folderName(folder) : bucket, icon: "Folder", kind: "group",
+    id, label: folder ? lastPart(folder) : bucket, icon: "Folder", kind: "group",
     ...(menu.failed.includes(id) ? { children: [note(`note:${id}`, "Could not be read")] }
       : known && {
         children: known.length === 0 ? [note(`note:${id}`, "No folders")] : [
@@ -90,9 +90,7 @@ function shownRow(place: StoragePlace, menu: StorageMenu): string {
   let at: string = place.section;
   if (place.item === undefined || !menu.expanded.includes(at) || !menu.children[place.section]?.slice(0, MOST_CHILDREN).some((child) => child.id === place.item)) return at;
   at = rowId({ section: place.section, item: place.item });
-  let folder = "";
-  for (const part of (place.folder ?? "").split("/").filter(Boolean)) {
-    folder += `${part}/`;
+  for (const { prefix: folder } of stepsOf(place.folder ?? "")) {
     if (!menu.expanded.includes(at) || !menu.folders[at]?.slice(0, MOST_CHILDREN).includes(folder)) break;
     at = rowId({ section: "r2", item: place.item, folder });
   }

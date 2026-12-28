@@ -3,6 +3,8 @@ import { addressOf, contentTypeOf, folderNameProblem, sizeOf, stepsOf, treeOf } 
 
 it("names folders, sizes and types", () => {
   expect(stepsOf("2026/12/")).toEqual([{ name: "2026", prefix: "2026/" }, { name: "12", prefix: "2026/12/" }]);
+  expect(stepsOf("/images/")).toEqual([{ name: "/", prefix: "/" }, { name: "images", prefix: "/images/" }]);
+  expect(stepsOf("")).toEqual([]);
   expect([undefined, 0, 900, 2048, 20_000_000].map(sizeOf)).toEqual(["", "0 B", "900 B", "2.0 KB", "19 MB"]);
   expect(["A.PNG", "x.tar.gz", "README"].map(contentTypeOf)).toEqual(["image/png", "application/gzip", "application/octet-stream"]);
 });

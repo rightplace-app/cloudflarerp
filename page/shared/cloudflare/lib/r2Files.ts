@@ -8,7 +8,7 @@ export interface R2Address { url: string; kind: "domain" | "trial"; ready: boole
 /** A row of the file table. Its id is the key; a folder's ends with a slash. */
 export interface R2Node { id: string; name: string; type: "file" | "folder"; size?: number; modifiedAt?: number; children?: R2Node[] }
 
-export const lastPart = (key: string) => key.replace(/\/$/, "").split("/").pop() ?? key;
+export const lastPart = (key: string) => key.replace(/\/$/, "").split("/").pop() || "/";
 
 export function rowsOf(folder: R2Folder, prefix: string): R2Row[] {
   return [
@@ -18,10 +18,10 @@ export function rowsOf(folder: R2Folder, prefix: string): R2Row[] {
   ];
 }
 
-/** `2026/12/` as the steps of the way back: each with its own prefix. */
+/** `2026/12/` as the steps of the way back: each with its own prefix. A key may begin with a slash or have two: that folder is named `/`. */
 export function stepsOf(prefix: string): Array<{ name: string; prefix: string }> {
-  const parts = prefix.split("/").filter(Boolean);
-  return parts.map((name, i) => ({ name, prefix: `${parts.slice(0, i + 1).join("/")}/` }));
+  const parts = prefix.split("/").slice(0, -1);
+  return parts.map((name, i) => ({ name: name || "/", prefix: `${parts.slice(0, i + 1).join("/")}/` }));
 }
 
 /** The rows of the open folder as the file table wants them: the folders down to it, with the rows in the last. */
