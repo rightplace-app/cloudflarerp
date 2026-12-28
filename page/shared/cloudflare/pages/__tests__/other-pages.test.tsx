@@ -22,6 +22,9 @@ const confirm = () => page.press("Delete", document.querySelector(".comp-cloudfl
 /** The file table draws only the rows that fit its height, which jsdom does not know. */
 beforeAll(() => { for (const side of ["offsetHeight", "offsetWidth"]) Object.defineProperty(HTMLElement.prototype, side, { configurable: true, get: () => 800 }); });
 const fileIds = () => [...page.container.querySelectorAll<HTMLElement>(".comp-file-table [data-rp-id]")].map((row) => row.dataset.rpId);
+/** The folder sidebar inside a bucket's page. */
+const treeRow = (name: string) => [...page.container.querySelectorAll<HTMLElement>(".comp-file-navigator .comp-tree-node__row")].find((row) => row.textContent?.trim() === name);
+const treeRows = () => [...page.container.querySelectorAll<HTMLElement>(".comp-file-navigator .comp-tree-node__row")].map((row) => row.textContent?.trim());
 const inputs = () => [...page.drawer()!.querySelectorAll<HTMLInputElement>("input, textarea")];
 
 /** The Storage page as it is mounted: its lists are chosen in the left sidebar. */
@@ -427,19 +430,9 @@ describe("Storage", () => {
     await choose("r2:media");
     expect(fileIds()).toEqual(["2026/", "logo.svg"]);
     expect(storageMenu().content.selected).toEqual(["r2:media"]);
-    // The page read the bucket's folders: they are there when its row is opened, and lead into it.
-    const reads = () => page.names().filter((name) => name !== "listBucketAddresses"); // that one comes a moment later
-    const asked = reads();
-    await expand("r2", "d1", "r2:media");
-    expect(reads()).toEqual(asked);
-    expect(storageMenu().content.items[0].children?.[0].children?.map((row) => [row.id, row.label])).toEqual([["r2:media/2026/", "2026"]]);
-    await choose("r2:media/2026/");
-    expect(fileIds()).toEqual(["2026/a b.png"]);
-    expect(storageMenu().content.selected).toEqual(["r2:media/2026/"]);
-    await expand("r2", "d1", "r2:media", "r2:media/2026/");
-    expect(storageMenu().content.items[0].children?.[0].children?.[0].children?.map((row) => row.label)).toEqual(["No folders"]);
-    await expand("r2", "d1");
-    expect(storageMenu().content.selected).toEqual(["r2:media"]); // the nearest row that shows
+    // The menu ends at the bucket: its folders are in the page's own sidebar.
+    expect(storageMenu().content.items[0].children?.[0]).toEqual({ id: "r2:media", label: "media", icon: "Folder" });
+    expect(treeRows()).toEqual(["media", "2026"]);
     await choose("d1:d1");
     expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
     expect(storageMenu().content.selected).toEqual(["d1:d1"]);
@@ -516,6 +509,28 @@ describe("Storage", () => {
       expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/a b.png"] });
       await page.press("root");
       expect(fileIds()).toEqual(["2026/", "logo.svg"]);
+    });
+
+    it("leads through folders in its own sidebar, and leaves a folder that is deleted there", async () => {
+      let there = true;
+      await openFiles({ listObjects: ({ prefix }) => ({
+        objects: prefix === "2026/12/" && there ? [{ key: "2026/12/a.txt", size: 1 }] : [],
+        folders: !there ? [] : prefix === "2026/" ? ["2026/12/"] : prefix ? [] : ["2026/"],
+      }), deleteObjects: ({ keys }) => { there = false; return { deleted: keys, failed: [] }; } });
+      expect(treeRows()).toEqual(["media", "2026"]);
+      await page.click(treeRow("2026"));
+      expect(fileIds()).toEqual(["2026/12/"]);
+      await act2("2026/12/", "dblclick"); // the table and the tree go together
+      expect(fileIds()).toEqual(["2026/12/a.txt"]);
+      expect(treeRows()).toEqual(["media", "2026", "12"]);
+      await act(async () => { treeRow("2026")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+      await page.settle(20);
+      await pick("Delete");
+      await confirm();
+      expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/12/a.txt"] });
+      expect(page.last("listObjects")).toEqual({ bucket: "media" });
+      expect(fileIds()).toEqual([]);
+      expect(treeRows()).toEqual(["media"]);
     });
 
     it("deletes a folder with all that is in it, and says how much that is", async () => {

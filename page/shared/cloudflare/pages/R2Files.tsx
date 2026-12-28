@@ -1,17 +1,19 @@
 // The files of one R2 bucket, in the file table WordPress Files and Local Folder have: look, go into folders, upload,
-// copy the public address, delete. R2 has no folders of its own: a folder is what files have before a slash.
+// copy the public address, delete. R2 has no folders of its own: a folder is what files have before a slash. The folder tree is
+// a sidebar of this page, not of the Resource's menu (owner, 2026-12-27).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import { FileTable, type FileNode, type FileTableViewMode } from "@rightplace/file-navigator";
+import { FileNavigator, FileTable, type FileNode, type FileTableViewMode } from "@rightplace/file-navigator";
 import { Button, ContextMenu, Modal, RemoteMedia, registerRemoteMediaAcquire, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { Check, Copy, FolderOpen, FolderPlus, Info, Link, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { Archive, Check, Copy, FolderOpen, FolderPlus, Info, Link, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { CfTableSkeleton } from "../../cloudflare/components/CfSkeleton.js";
 import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
 import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
 import type { CfMethods } from "../../cloudflare/components/useCfMethods.js";
+import { ROOT, useR2Folders } from "../../cloudflare/components/useR2Folders.js";
 import { useR2Upload, type UploadState } from "../../cloudflare/components/useR2Upload.js";
-import { addressOf, folderNameProblem, isPicture, lastPart, rowsOf, treeOf, type R2Address, type R2Folder, type R2Row } from "../../cloudflare/lib/r2Files.js";
+import { addressOf, folderNameProblem, isPicture, lastPart, rowsOf, stepsOf, treeOf, type R2Address, type R2Folder, type R2Row } from "../../cloudflare/lib/r2Files.js";
 import { loadKept, saveKept } from "../../cloudflare/lib/tablePersistence.js";
 
 const ST = "@rightplace/cloudflare-storage";
@@ -23,11 +25,9 @@ const MOST_DELETED = 1000;
 const HEADER_BUTTON = "flex size-7 items-center justify-center rounded-md hover:bg-foreground/[0.06] disabled:opacity-70";
 const COLUMNS = [{ name: "Name", width: 340 }, { name: "Type" }, { name: "Size" }, { name: "Modified" }];
 
-export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, runAction, onFolder, onFolders }: {
+export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, runAction, onFolder }: {
   ctx: AppletCtx; resourceId: string; call: CfMethods["call"]; bucket: string; folder: string; busy: boolean;
   runAction: (fn: () => Promise<void>) => Promise<void>; onFolder: (folder: string) => void;
-  /** The folders of an open folder were read. */
-  onFolders: (bucket: string, folder: string, folders: string[]) => void;
 }) {
   const load = useMemo(() => async () => {
     const all: R2Row[] = [];
@@ -44,10 +44,6 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
   const upload = useR2Upload(ctx, call, bucket, prefix, files.reload);
   const addressFor = (key: string) => addressOf(addresses ?? [], key);
 
-  useEffect(() => {
-    if (files.ready && !files.error) onFolders(bucket, prefix, files.rows.filter((row) => row.folder).map((row) => row.key));
-  }, [files.ready, files.error, files.rows, bucket, prefix, onFolders]);
-
   // Folders made here that hold nothing yet: R2 knows of them with their first file.
   const [made, setMade] = useState<string[]>([]);
   const rows = useMemo(() => {
@@ -63,6 +59,9 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
     setMade((now) => (now.some((key) => there.has(key)) ? now.filter((key) => !there.has(key)) : now));
   }, [files.ready, files.rows, prefix]);
 
+  const folders = useR2Folders(call, bucket, prefix, files.ready && !files.error ? rows.filter((row) => row.folder).map((row) => row.key) : null);
+  const refresh = () => { void files.reload(); folders.reload(); };
+
   // The folder read last stays until the next one is there.
   const shown = useRef<{ prefix: string; rows: R2Row[] } | null>(null);
   if (files.ready) shown.current = { prefix, rows };
@@ -72,8 +71,8 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
   const [details, setDetails] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ type: "folder" } | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
-  const [removing, setRemoving] = useState<{ title: string; message: string; keys: string[] } | null>(null);
-  const { viewMode, gridSize, setView } = useView(ctx);
+  const [removing, setRemoving] = useState<{ title: string; message: string; keys: string[]; ids: string[] } | null>(null);
+  const { viewMode, gridSize, navWidth, navCollapsed, setView } = useView(ctx);
   const dragOver = useDragOver(ctx);
   usePictures(ctx);
   useEffect(() => { setSelected([]); setDetails(null); setCreating(null); }, [prefix]);
@@ -94,17 +93,22 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
       title: ids.length === 1 ? `Delete ${lastPart(ids[0])}` : `Delete ${ids.length} items`,
       message: `Delete ${ids.length === 1 ? (inFolders ? `the folder ${ids[0]} and the ${filesWord(keys.length)} in it` : ids[0]) : `${filesWord(keys.length)}${inFolders ? ", with everything in the folders," : ""}`} from ${bucket}? This cannot be undone.`,
       keys,
+      ids,
     });
   });
-  const remove = (keys: string[]) => void runAction(async () => {
+  const remove = ({ keys, ids }: { keys: string[]; ids: string[] }) => void runAction(async () => {
     setRemoving(null);
     const failed: Array<{ message: string }> = [];
     try {
       for (let at = 0; at < keys.length; at += 20) failed.push(...(await call<{ failed: Array<{ message: string }> }>(`${ST}.deleteObjects`, { bucket, keys: keys.slice(at, at + 20) })).failed);
     } finally {
       setSelected([]);
+      folders.reload(ids);
       await files.reload();
     }
+    // The open folder went with it: the page goes to the nearest one that is left.
+    const gone = ids.find((id) => id.endsWith("/") && prefix.startsWith(id));
+    if (gone && !failed.length) onFolder(stepsOf(gone).at(-2)?.prefix ?? "");
     if (failed.length) throw new Error(keys.length === 1 ? failed[0].message : `${failed.length} of ${filesWord(keys.length)} could not be deleted: ${failed[0].message}`);
   });
 
@@ -127,6 +131,9 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
     // A row of the selection stands for all of it.
     const ids = selected.includes(node.id) ? selected : [node.id];
     if (ids !== selected) { setSelected(ids); if (node.id !== details) setDetails(null); }
+    showMenu(node, ids, event);
+  };
+  const showMenu = (node: FileNode, ids: string[], event: ReactMouseEvent) => {
     const folder = node.type === "folder";
     at(event, [
       ...(ids.length > 1 ? [] : [
@@ -145,7 +152,7 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
     { label: "Upload files", icon: Upload, disabled: sending, onAction: run(() => void upload.start()) },
     { label: "New folder", icon: FolderPlus, onAction: run(() => setCreating({ type: "folder" })) },
     separator,
-    { label: "Refresh", icon: RefreshCw, onAction: run(() => void files.reload()) },
+    { label: "Refresh", icon: RefreshCw, onAction: run(refresh) },
   ]);
 
   return (
@@ -155,6 +162,31 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
       <UploadBar state={upload.state} error={upload.error} addressFor={addressFor} onDismiss={upload.dismiss} />
       {files.rows.length >= MOST && <p className="shrink-0 border-b-[0.5px] border-header-border px-3 py-1.5 opacity-70">The first {files.rows.length} of this folder are shown.</p>}
       {made.includes(prefix) && files.ready && !files.rows.length && <p className={`${BEM}__new-folder shrink-0 border-b-[0.5px] border-header-border px-3 py-1.5 opacity-70`}>Upload a file to keep this folder: R2 has no empty ones.</p>}
+      <div className="flex min-h-0 flex-1">
+      <div className={`${BEM}__folders flex min-h-0 shrink-0 flex-col`}>
+        <FileNavigator
+          data={folders.data}
+          foldersOnly
+          loadingIds={new Set([...folders.loading].map((folder) => folder || ROOT))}
+          selected={[prefix || ROOT]}
+          onSelect={(_, node) => onFolder(node.id === ROOT ? "" : node.id)}
+          expanded={folders.expanded}
+          onExpand={folders.setExpanded}
+          resolveIcon={(node) => (node.id === ROOT ? Archive : undefined)}
+          onContextMenu={(node, event) => (node.id === ROOT ? emptyMenu(event) : showMenu(node, [node.id], event))}
+          indentSize={16}
+          fitParent
+          resizable
+          resizeEdge="right"
+          width={navWidth}
+          onResize={(width) => setView({ navWidth: width })}
+          minWidth={120}
+          maxWidth={400}
+          collapsible
+          collapsed={navCollapsed}
+          onCollapsedChange={(collapsed) => setView({ navCollapsed: collapsed })}
+        />
+      </div>
       {shown.current ? (
         <FileTable
           node={open}
@@ -179,16 +211,17 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
           onGridSizeChange={(size) => setView({ gridSize: size })}
           headerActions={
             <div className="flex shrink-0 items-center gap-0.5">
-              <button type="button" className={`${BEM}__refresh ${HEADER_BUTTON}`} title="Refresh" aria-label="Refresh" onClick={() => void files.reload()}><RefreshCw className={`size-4 ${files.loading ? "animate-spin" : ""}`} /></button>
+              <button type="button" className={`${BEM}__refresh ${HEADER_BUTTON}`} title="Refresh" aria-label="Refresh" onClick={refresh}><RefreshCw className={`size-4 ${files.loading ? "animate-spin" : ""}`} /></button>
               <button type="button" className={`${BEM}__new-folder-btn ${HEADER_BUTTON}`} title="New folder" aria-label="New folder" onClick={() => setCreating({ type: "folder" })}><FolderPlus className="size-4" /></button>
               <Button size="sm" className={`${BEM}__upload ml-1 gap-1.5`} disabled={sending} onClick={() => void upload.start()}><Upload size={14} /> Upload</Button>
             </div>
           }
           className="min-h-0 flex-1"
         />
-      ) : <div className="min-h-0 flex-1"><CfTableSkeleton columns={COLUMNS} label="Loading the files" /></div>}
+      ) : <div className="min-h-0 min-w-0 flex-1"><CfTableSkeleton columns={COLUMNS} label="Loading the files" /></div>}
+      </div>
       <ContextMenu state={menu} onClose={() => setMenu(null)} />
-      {removing && <ConfirmModal title={removing.title} message={removing.message} busy={busy} onConfirm={() => remove(removing.keys)} onClose={() => setRemoving(null)} />}
+      {removing && <ConfirmModal title={removing.title} message={removing.message} busy={busy} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)} />}
       {upload.state.step === "asking" && (
         <Modal open onClose={upload.cancel} size="sm" className="comp-cloudflare-r2-replace">
           <Modal.Header>{upload.state.there.length === 1 ? "A file is there already" : `${upload.state.there.length} files are there already`}</Modal.Header>
@@ -228,16 +261,17 @@ async function keysIn(call: CfMethods["call"], bucket: string, folder: string, m
   return keys;
 }
 
-/** List or pictures, and how large: kept for the Resource. */
+/** List or pictures, how large, and the folder sidebar: kept for the Resource. */
 function useView(ctx: AppletCtx) {
-  const [view, set] = useState<{ viewMode: FileTableViewMode; gridSize: number }>({ viewMode: "table", gridSize: 100 });
+  const [view, set] = useState<{ viewMode: FileTableViewMode; gridSize: number; navWidth: number; navCollapsed: boolean }>({ viewMode: "table", gridSize: 100, navWidth: 200, navCollapsed: false });
   const latest = useRef(view);
   useEffect(() => {
     let live = true;
     loadKept(ctx, "r2-files").then((kept) => {
-      const { viewMode, gridSize } = (kept ?? {}) as { viewMode?: unknown; gridSize?: unknown };
+      const { viewMode, gridSize, navWidth, navCollapsed } = (kept ?? {}) as Record<string, unknown>;
       if (!live) return;
-      latest.current = { viewMode: viewMode === "grid" ? "grid" : "table", gridSize: typeof gridSize === "number" ? Math.min(200, Math.max(60, gridSize)) : 100 };
+      const within = (value: unknown, least: number, most: number, usual: number) => (typeof value === "number" ? Math.min(most, Math.max(least, value)) : usual);
+      latest.current = { viewMode: viewMode === "grid" ? "grid" : "table", gridSize: within(gridSize, 60, 200, 100), navWidth: within(navWidth, 120, 400, 200), navCollapsed: navCollapsed === true };
       set(latest.current);
     }, () => {});
     return () => { live = false; };
