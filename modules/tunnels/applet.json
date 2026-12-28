@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-tunnels",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "name": "Cloudflare Tunnels",
   "author": "RightPlace Team",
   "icon": "Waypoints",

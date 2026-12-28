@@ -48,6 +48,11 @@ export function useR2Folders(call: CfMethods["call"], bucket: string, open: stri
     const way = [ROOT, ...stepsOf(open).slice(0, -1).map((step) => step.prefix)];
     setExpanded((now) => (way.every((id) => now.includes(id)) ? now : [...new Set([...now, ...way])]));
   }, [open]);
+  // So is the open folder itself, also one made here that R2 does not know yet.
+  useEffect(() => {
+    const missing = stepsOf(open).find((step) => known[above(step.prefix)]?.includes(step.prefix) === false);
+    if (missing) setKnown((now) => ({ ...now, [above(missing.prefix)]: [...now[above(missing.prefix)], missing.prefix].sort() }));
+  }, [open, known]);
   useEffect(() => {
     for (const id of expanded) {
       const folder = id === ROOT ? "" : id;

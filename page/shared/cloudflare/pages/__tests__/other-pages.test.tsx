@@ -553,6 +553,7 @@ describe("Storage", () => {
       await act(async () => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       await page.settle(40);
       expect(page.container.textContent).toContain("Upload a file to keep this folder");
+      expect(treeRows()).toEqual(["media", "2026", "photos"]);
       await page.press("Upload");
       expect(uploads().map((u) => u.key)).toEqual(["photos/a.txt"]);
       await page.press("root");
@@ -561,6 +562,7 @@ describe("Storage", () => {
       await pick("Delete");
       await confirm();
       expect(fileIds()).toEqual(["2026/"]);
+      expect(treeRows()).toEqual(["media", "2026"]);
     });
 
     const uploads = () => page.calls.filter((c) => c.method === "@rightplace/cloudflare-core.uploadPrepared").map((c) => c.params);
