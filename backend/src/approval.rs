@@ -825,6 +825,18 @@ fn api_request(call: &Call) -> Q {
     Ok(Ask { action: "api".into(), label: "Send any request to Cloudflare, also one that deletes".into(), title: format!("Cloudflare API: {method} {path}"), items, warning: Some("This can change or delete anything the connection may reach. Approve it only if you know what it does.".into()), seen: Value::Null, hour: None })
 }
 
+/// Making a dashboard and adding to one runs; what somebody arranged is not taken away unasked.
+fn dashboard(verb: &str, call: &Call) -> Q {
+    if verb == "saveDashboard" && !crate::dashboards::replaces(call.params) {
+        return Err(No::Run);
+    }
+    let id = call.text("dashboardId")?;
+    let Some(now) = crate::dashboards::named(call.ctx, call.resource_id, id) else { return refuse(format!("There is no dashboard {id}. Nothing was changed.")) };
+    let name = plain(&now["name"]);
+    let (label, title) = if verb == "deleteDashboard" { ("Delete dashboards", format!("Delete the dashboard {name}")) } else { ("Lay dashboards out anew", format!("Lay the dashboard {name} out anew")) };
+    Ok(Ask { action: verb.into(), label: label.into(), title, items: vec!["Nothing changes at Cloudflare.".into()], warning: None, seen: now["rows"].clone(), hour: Some("For one hour it may then do this with every dashboard of this Applet without asking.") })
+}
+
 fn set_deletion(call: &Call) -> Q {
     if call.params["allowed"] != true || crate::deletion::allowed(call.ctx, call.resource_id) {
         return Err(No::Run);
@@ -856,6 +868,7 @@ fn question(call: &Call, method: &str) -> Q {
         ("core", "apiRequest") => api_request(call),
         ("core", "setAccount") => set_account(call),
         ("core", "setDeletionSetting") => set_deletion(call),
+        ("core", "saveDashboard" | "deleteDashboard") => dashboard(verb, call),
         ("core", "uploadPrepared") => storage(verb, call),
         ("dns", "createDnsRecord") => create_record(call),
         ("dns", "updateDnsRecord") => update_record(call),

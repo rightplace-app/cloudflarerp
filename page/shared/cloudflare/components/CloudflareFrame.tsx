@@ -1,7 +1,7 @@
 // Around every Cloudflare page: the shared menu in RightPlace's left sidebar, and the
 // connect view in place of the page while this Applet has no Cloudflare connection.
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
@@ -9,8 +9,10 @@ import { Cloud } from "lucide-react";
 import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
 import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
+import { DashboardsProvider, useDashboards } from "./useDashboards.js";
+import { MAIN_DASHBOARD } from "../lib/dashboards.js";
 import { PagesNavProvider, StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
-import { OVERVIEW_ID, PAGES_ROW, STORAGE_SLUG, WORKERS_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
+import { OVERVIEW_ID, PAGES_ROW, STORAGE_SLUG, WORKERS_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState, type Handover } from "../lib/cloudflare-host-sidebar.js";
 
 const SETTINGS_ROUTE = "/settings/cloud-servers";
 
@@ -68,16 +70,24 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     };
   }, [ctx, resourceId, slug]);
 
-  const { menu, nav, pagesNav, ready, handover, onAction: onStorageAction } = useStorageMenu(ctx, slug, connection === "assigned");
+  const { menu, nav, pagesNav, ready, handed, handover: storageHandover, onAction: onStorageAction } = useStorageMenu(ctx, slug, connection === "assigned");
   const { place } = nav;
+  const latest = useRef<Handover>({});
+  const openDashboard = useCallback((id: string) => {
+    void ctx.sdk.workspaces?.openResource?.({ resourceId, seed: { ...latest.current, dashboard: id } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
+  }, [ctx, resourceId]);
+  const { nav: dashboards, names, current, dialogs, onAction: onDashboardAction } = useDashboards(ctx, slug, connection === "assigned", handed, openDashboard);
+  const handover = useMemo<Handover>(() => ({ ...storageHandover, ...(names.length > 1 && { dashboards: names }), ...(slug === OVERVIEW_ID && current !== MAIN_DASHBOARD && { dashboard: current }) }), [storageHandover, names, slug, current]);
+  latest.current = { storageMenu: handover.storageMenu, dashboards: names };
   const model = useMemo(
-    () => ({ ...cloudflareSidebarModel({ activeSlug: slug, connection, storage: menu, place, onPages: pagesNav.pages }), carry: handover }),
-    [slug, connection, menu, place, pagesNav.pages, handover],
+    () => ({ ...cloudflareSidebarModel({ activeSlug: slug, connection, storage: menu, place, onPages: pagesNav.pages, dashboards: names, dashboard: current }), carry: handover }),
+    [slug, connection, menu, place, pagesNav.pages, names, current, handover],
   );
   useSidebarHost({
     ctx,
     model,
-    onAction: (action) => {
+    onAction: (action, host) => {
+      if (onDashboardAction(action, host)) return;
       const place = onStorageAction(action);
       if (place && slug === STORAGE_SLUG) return nav.go(place);
       if (action.type !== "select") return;
@@ -85,7 +95,7 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
       if (action.id === slug) return;
       const request = cloudflareRowRequest(action.blockId, action.id, resourceId);
       // The next page starts with the menu as it is here.
-      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: place ? withOpen(handover.storageMenu, place.section) : handover.storageMenu, place, ...(action.id === PAGES_ROW && { pages: true }) } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
+      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { ...(names.length > 1 && { dashboards: names }), storageMenu: place ? withOpen(handover.storageMenu, place.section) : handover.storageMenu, place, ...(action.id === PAGES_ROW && { pages: true }) } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
     },
   });
 
@@ -99,7 +109,8 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     return (
       <>
         {error && <p role="alert" className="comp-cloudflare-frame__error px-4 py-2 text-destructive">{error}</p>}
-        <StorageNavProvider value={nav}><PagesNavProvider value={pagesNav}><Fragment key={assignedKey}>{children}</Fragment></PagesNavProvider></StorageNavProvider>
+        <StorageNavProvider value={nav}><PagesNavProvider value={pagesNav}><DashboardsProvider value={dashboards}><Fragment key={assignedKey}>{children}</Fragment></DashboardsProvider></PagesNavProvider></StorageNavProvider>
+        {dialogs}
       </>
     );
   }

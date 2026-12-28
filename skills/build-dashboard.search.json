@@ -1,0 +1,25 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "I want to see the information about one of our websites",
+    "Make a dashboard for shop.example.com",
+    "How is example.com doing this week?",
+    "Show me the traffic of our store site",
+    "cloudflare dashboard website visits countries",
+    "Which pages of the blog get the most requests?",
+    "What fails on this website, and why?",
+    "Put the numbers of our API worker on one page",
+    "Can I get a page that shows only the Canadian visitors?",
+    "how many people came to the site since the campaign started",
+    "Add the top countries to my Cloudflare overview",
+    "compare mobile and desktop on our landing page",
+    "I keep asking for the same website figures, can they just stay somewhere?",
+    "We launched on Monday, did anybody notice?",
+    "is the new site gettin any visits",
+    "How much of our bucket space grew this month, keep an eye on it for me",
+    "Give each of our client sites its own statistics screen",
+    "Rows read of the crm database per day, as a chart",
+    "Something is off with the shop, the errors went up I think, show me",
+    "Remove the dashboard you made for the old site"
+  ]
+}

@@ -7,10 +7,14 @@
 // bucket are not here: its page has a sidebar of its own for them (owner, 2026-12-27).
 
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
+import { MAIN_DASHBOARD, type DashboardName } from "./dashboards.js";
 
 export const OVERVIEW_ID = "cloudflare-core";
 export const STORAGE_SLUG = "cloudflare-storage";
-const MAIN_BLOCK = "cloudflare-main";
+export const MAIN_BLOCK = "cloudflare-main";
+/** The + at the end of the Overview row (owner, 2026-12-28). */
+export const NEW_DASHBOARD = "new-dashboard";
+const DASHBOARD_ROW = "dashboard:";
 const MODULES_BLOCK = "cloudflare-modules";
 export const STORAGE_BLOCK = "cloudflare-storage-menu";
 
@@ -85,6 +89,11 @@ function storageItem({ id, label, icon, children }: (typeof STORAGE_SECTIONS)[nu
   };
 }
 
+/** The dashboard a row of the first block stands for; null for a row that is none. */
+export function dashboardOf(rowId: string): string | null {
+  return rowId === OVERVIEW_ID ? MAIN_DASHBOARD : rowId.startsWith(DASHBOARD_ROW) ? rowId.slice(DASHBOARD_ROW.length) : null;
+}
+
 export function cloudflareSidebarModel(input: {
   title?: string;
   activeSlug: string;
@@ -93,8 +102,11 @@ export function cloudflareSidebarModel(input: {
   place?: StoragePlace | null;
   /** The Workers module shows its Pages half. */
   onPages?: boolean;
+  /** The dashboards, the Overview among them, and the one the Overview page shows. */
+  dashboards?: DashboardName[];
+  dashboard?: string;
 }): SidebarModel {
-  const { activeSlug, connection, storage = EMPTY_STORAGE_MENU, place, onPages } = input;
+  const { activeSlug, connection, storage = EMPTY_STORAGE_MENU, place, onPages, dashboards = [], dashboard = MAIN_DASHBOARD } = input;
   const onStorage = activeSlug === STORAGE_SLUG;
   // An item the menu does not show (a KV namespace, a closed parent) is marked by its parent.
   const shown = place && place.item !== undefined && storage.expanded.includes(place.section)
@@ -107,8 +119,11 @@ export function cloudflareSidebarModel(input: {
       {
         type: "list",
         id: MAIN_BLOCK,
-        selected: activeSlug === OVERVIEW_ID ? [OVERVIEW_ID] : [],
-        items: [{ id: OVERVIEW_ID, label: "Overview", icon: "LayoutDashboard" }],
+        selected: activeSlug !== OVERVIEW_ID ? [] : [dashboard === MAIN_DASHBOARD ? OVERVIEW_ID : `${DASHBOARD_ROW}${dashboard}`],
+        items: [
+          { id: OVERVIEW_ID, label: "Overview", icon: "LayoutDashboard", ...(connection === "assigned" && { actions: [{ id: NEW_DASHBOARD, icon: "Plus", label: "New dashboard" }] }) },
+          ...dashboards.filter(({ id }) => id !== MAIN_DASHBOARD).map(({ id, name }) => ({ id: `${DASHBOARD_ROW}${id}`, label: name, icon: "ChartNoAxesColumn", indent: 1 })),
+        ],
       },
       { type: "divider", id: "cloudflare-divider" },
       {
@@ -151,7 +166,7 @@ const modulePath = (slug: string, resourceId: string) => `/tab/applet/@rightplac
 
 /** What `openResource` opens for a sidebar row; null for a row of another block. */
 export function cloudflareRowRequest(blockId: string, id: string, resourceId: string) {
-  if (blockId === MAIN_BLOCK && id === OVERVIEW_ID) return { resourceId };
+  if (blockId === MAIN_BLOCK && dashboardOf(id) !== null) return { resourceId };
   if (blockId === STORAGE_BLOCK) return { resourceId, tabPath: modulePath(STORAGE_SLUG, resourceId) };
   if (blockId === MODULES_BLOCK && id === PAGES_ROW) return { resourceId, tabPath: modulePath(WORKERS_SLUG, resourceId) };
   if (blockId === MODULES_BLOCK && CLOUDFLARE_MODULES.some((m) => m.slug === id)) return { resourceId, tabPath: modulePath(id, resourceId) };
@@ -159,7 +174,7 @@ export function cloudflareRowRequest(blockId: string, id: string, resourceId: st
 }
 
 /** What one page hands the next (`seed`), or keeps for itself while its tab is hidden (`carry`). */
-export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null; pages?: boolean }
+export interface Handover { storageMenu?: Pick<StorageMenu, "expanded" | "children">; place?: StoragePlace | null; pages?: boolean; dashboard?: string; dashboards?: DashboardName[] }
 
 /** The menu with this list open: whoever goes to it from another page sees its items. */
 export function withOpen(menu: Handover["storageMenu"], section: StorageSection): Handover["storageMenu"] {
@@ -170,7 +185,7 @@ export function withOpen(menu: Handover["storageMenu"], section: StorageSection)
 /** A handover is JSON from another build or page: what does not fit is left out. */
 export function readHandover(value: unknown): Handover {
   const isSection = (id: unknown): id is StorageSection => STORAGE_SECTIONS.some((s) => s.id === id);
-  const given = (value && typeof value === "object" ? value : {}) as { storageMenu?: { expanded?: unknown; children?: unknown }; place?: Partial<StoragePlace> | null; pages?: unknown };
+  const given = (value && typeof value === "object" ? value : {}) as { storageMenu?: { expanded?: unknown; children?: unknown }; place?: Partial<StoragePlace> | null; pages?: unknown; dashboard?: unknown; dashboards?: unknown };
   const children: StorageChildren = {};
   for (const [id, rows] of Object.entries(given.storageMenu?.children ?? {})) {
     if (isSection(id) && Array.isArray(rows)) children[id] = rows.filter((row): row is StorageChild => typeof row?.id === "string" && typeof row?.label === "string");
@@ -178,6 +193,8 @@ export function readHandover(value: unknown): Handover {
   const place = given.place;
   return {
     ...(given.pages === true && { pages: true }),
+    ...(typeof given.dashboard === "string" && { dashboard: given.dashboard }),
+    ...(Array.isArray(given.dashboards) && { dashboards: given.dashboards.filter((one): one is DashboardName => typeof one?.id === "string" && typeof one?.name === "string") }),
     storageMenu: { expanded: Array.isArray(given.storageMenu?.expanded) ? given.storageMenu.expanded.filter(isSection) : [], children },
     place: isSection(place?.section) ? { section: place.section, ...(typeof place.item === "string" && { item: place.item, label: typeof place.label === "string" ? place.label : place.item }), ...(typeof place.folder === "string" && { folder: place.folder }) } : null,
   };

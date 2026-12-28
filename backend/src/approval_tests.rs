@@ -56,7 +56,7 @@ fn zone() -> (&'static str, Value) {
 fn every_method_that_deletes_or_changes_asks_and_no_other() {
     const FREE: &[&str] = &[
         // They only read, or read Cloudflare into this Applet's own copy.
-        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
+        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "listMetrics", "getDashboards", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
         "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
@@ -95,7 +95,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (30, 57, 1));
+    assert_eq!((asking, free, checks), (32, 59, 1));
 }
 
 #[test]
@@ -119,6 +119,17 @@ fn whole_buckets_and_databases_go_only_where_that_is_allowed_and_by_their_name()
         assert_eq!(ask("core.apiRequest", params)["reason"], crate::deletion::BY_ITS_METHOD);
     }
     assert_eq!(ask("core.apiRequest", json!({ "method": "DELETE", "path": "accounts/acc/r2/buckets/site/lifecycle" }))["answer"], "ask");
+}
+
+#[test]
+fn an_agent_makes_dashboards_freely_and_asks_before_it_takes_a_layout_away() {
+    cloudflare(&[]);
+    for params in [json!({ "name": "Shop" }), json!({ "dashboardId": "main", "add": ["paths"] }), json!({ "dashboardId": "main", "days": 7 })] {
+        assert_eq!(ask("core.saveDashboard", params)["answer"], "run");
+    }
+    let answer = ask("core.saveDashboard", json!({ "dashboardId": "main", "metrics": ["paths"] }));
+    assert_eq!((&answer["answer"], answer["title"].as_str().unwrap().starts_with("Lay the dashboard Overview out anew"), &answer["warning"]), (&json!("ask"), true, &Value::Null));
+    assert_eq!(ask("core.deleteDashboard", json!({ "dashboardId": "gone" }))["answer"], "refuse");
 }
 
 #[test]

@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -27,7 +27,7 @@
   "color": "#f6821f",
   "category": "Infrastructure",
   "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
-  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
+  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. To show the person how a website, Worker, bucket or database does, make a dashboard with saveDashboard (skill build-dashboard). What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
   "resourceTypes": [
     "cloudflare"
   ],
@@ -421,7 +421,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "What the account did in the last days, one section a call: websites (requests, visits, failed requests with the usual error code, per day and per site), workers (requests, errors, CPU time), r2 (bytes per bucket), d1 (rows read and written a day), durableObjects (requests and errors a day). `before` holds the same number of days before, where Cloudflare still has them. `{missing: true}`: the connection may not read statistics.",
+      "description": "What the account did in the last days, one section a call: websites (requests, visits, failed requests with the usual error code, per day and per site), audience (the busiest paths, addresses, countries, status codes, devices and browsers, and answers by day), workers (requests, errors, CPU time), r2 (bytes per bucket), d1 (rows read and written a day), durableObjects (requests and errors a day). `before` holds the same number of days before, where Cloudflare still has them. `{missing: true}`: the connection may not read statistics.",
       "handler": "backend",
       "timeoutMs": 60000,
       "paramsSchema": {
@@ -434,6 +434,7 @@
             "type": "string",
             "enum": [
               "websites",
+              "audience",
               "workers",
               "r2",
               "d1",
@@ -445,6 +446,76 @@
             "minimum": 2,
             "maximum": 30,
             "description": "14 when not given."
+          },
+          "filter": {
+            "type": "object",
+            "description": "Only these. websites: names such as example.com. hosts: addresses of a website, such as shop.example.com. paths: what a path begins with, such as /blog. countries: two letters. statuses: 404 or 5xx. devices: desktop, mobile, tablet. workers, buckets, databases: names.",
+            "properties": {
+              "websites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "hosts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "countries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "statuses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "devices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "workers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "buckets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "databases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -457,6 +528,402 @@
       "tags": [
         "safety:read-only",
         "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.listMetrics",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "What a dashboard can show: id, title, shape (number, days or list), what it is about, and the filter fields it follows.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.getDashboards",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "The dashboards of this Applet, the Overview first. A dashboard is {id, name, days, filter, rows}; main is the Overview.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.saveDashboard",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Make a dashboard (name, and filter or metrics), or change the one dashboardId names; only what is given changes. With a filter and no metrics it gets the metrics that fit: {name: \"example.com\", filter: {websites: [\"example.com\"]}} is a whole dashboard about one website. metrics lays it out anew (an agent then waits for the person's yes), add puts more below. A metric is an id of listMetrics or {metric, filter, title}; its filter goes before the dashboard's. It shows in the menu under Overview at once.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "dashboardId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 30
+          },
+          "filter": {
+            "type": "object",
+            "description": "Only these. websites: names such as example.com. hosts: addresses of a website, such as shop.example.com. paths: what a path begins with, such as /blog. countries: two letters. statuses: 404 or 5xx. devices: desktop, mobile, tablet. workers, buckets, databases: names.",
+            "properties": {
+              "websites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "hosts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "countries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "statuses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "devices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "workers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "buckets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              },
+              "databases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50
+              }
+            },
+            "additionalProperties": false
+          },
+          "metrics": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "metric": {
+                      "type": "string"
+                    },
+                    "filter": {
+                      "type": "object",
+                      "description": "Only these. websites: names such as example.com. hosts: addresses of a website, such as shop.example.com. paths: what a path begins with, such as /blog. countries: two letters. statuses: 404 or 5xx. devices: desktop, mobile, tablet. workers, buckets, databases: names.",
+                      "properties": {
+                        "websites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "hosts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "paths": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "countries": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "statuses": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "devices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "workers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "buckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "databases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "metric"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "add": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "metric": {
+                      "type": "string"
+                    },
+                    "filter": {
+                      "type": "object",
+                      "description": "Only these. websites: names such as example.com. hosts: addresses of a website, such as shop.example.com. paths: what a path begins with, such as /blog. countries: two letters. statuses: 404 or 5xx. devices: desktop, mobile, tablet. workers, buckets, databases: names.",
+                      "properties": {
+                        "websites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "hosts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "paths": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "countries": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "statuses": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "devices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "workers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "buckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "databases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "metric"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "The page's own layout. Use metrics."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "true: back to the metrics that fit."
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.deleteDashboard",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Delete a dashboard; the Overview stays. Nothing changes at Cloudflare. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "dashboardId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "dashboardId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
       ]
     },
     {
@@ -816,10 +1283,34 @@
     "@rightplace/cloudflare-core.scanCapabilities",
     "@rightplace/cloudflare-core.apiRequest",
     "@rightplace/cloudflare-core.getUsage",
+    "@rightplace/cloudflare-core.listMetrics",
+    "@rightplace/cloudflare-core.getDashboards",
+    "@rightplace/cloudflare-core.saveDashboard",
+    "@rightplace/cloudflare-core.deleteDashboard",
     "@rightplace/cloudflare-core.getDeletionSetting",
     "@rightplace/cloudflare-core.setDeletionSetting"
   ],
   "skills": [
+    {
+      "id": "build-dashboard",
+      "title": "Build a dashboard about a website",
+      "description": "Makes a dashboard of Cloudflare statistics about one website, Worker, R2 bucket or D1 database: traffic, visits, errors, countries, top pages. Use for \"I want to see the numbers of example.com\", \"make a dashboard for our shop site\", \"show me what fails on this website\", \"how much traffic does our API get?\".",
+      "path": "skills/build-dashboard.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-core.getDashboards"
+        },
+        {
+          "method": "@rightplace/cloudflare-core.saveDashboard"
+        },
+        {
+          "method": "@rightplace/cloudflare-core.listMetrics"
+        },
+        {
+          "method": "@rightplace/cloudflare-core.getUsage"
+        }
+      ]
+    },
     {
       "id": "check-up",
       "title": "Check a Cloudflare account for problems",

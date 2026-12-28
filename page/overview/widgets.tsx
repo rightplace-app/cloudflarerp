@@ -7,6 +7,7 @@ import { CfLinesSkeleton } from "../shared/cloudflare/components/CfSkeleton.js";
 import { useCfFacts } from "../shared/cloudflare/components/useCfFacts.js";
 import type { CfMethods } from "../shared/cloudflare/components/useCfMethods.js";
 import { sizeOf } from "../shared/cloudflare/lib/r2Files.js";
+import type { FilterField } from "../shared/cloudflare/lib/dashboards.js";
 import type { Section, Usage } from "./useUsage.js";
 
 export const short = (n: number): string =>
@@ -90,7 +91,11 @@ function MeasuredBuckets({ call, names }: { call: CfMethods["call"]; names: stri
   return <Buckets buckets={known.sort((a, b) => b.bytes - a.bytes)} />;
 }
 
-export interface WidgetContext { days: number; call: CfMethods["call"]; bucketNames: string[] | null }
+export interface WidgetContext { days: number; call: CfMethods["call"]; /** null: not read yet. */ bucketNames: string[] | null }
+
+/** What a section follows of a filter; the backend knows the same (`dashboards.rs`). */
+const WEBSITE_FIELDS: FilterField[] = ["websites", "hosts", "paths", "countries", "statuses", "devices"];
+export const FIELDS_OF: Record<Section, FilterField[]> = { websites: WEBSITE_FIELDS, audience: WEBSITE_FIELDS, workers: ["workers"], durableObjects: ["workers"], r2: ["buckets"], d1: ["databases"] };
 
 interface WidgetKind<S extends Section> {
   title: string;
@@ -101,12 +106,41 @@ interface WidgetKind<S extends Section> {
 }
 const kind = <S extends Section>(widget: WidgetKind<S>) => widget as unknown as WidgetKind<Section>;
 
+/** A list of names with their part of all requests. */
+function Shares({ type, label, rows, all, name = (text) => text }: { type: string; label: string; rows: Array<{ name: string; requests: number; visits: number }>; all: number; name?: (text: string) => string }) {
+  return <List type={type} none="No requests" rows={rows} columns={[{ label, of: (r) => name(r.name) }, { label: "Requests", of: (r) => short(r.requests) }, { label: "Part", of: (r) => (all ? `${part(r.requests, all)}%` : "") }]} />;
+}
+const part = (some: number, all: number) => { const percent = (100 * some) / all; return percent >= 10 || percent === 0 ? Math.round(percent) : percent.toFixed(1); };
+
+const country = (code: string) => { try { return new Intl.DisplayNames(undefined, { type: "region" }).of(code) ?? code; } catch { return code; } };
+const CODES: Record<string, string> = { 200: "Fine", 301: "Moved for good", 302: "Moved", 304: "Not changed", 307: "Moved", 308: "Moved for good", 400: "Bad request", 401: "Not signed in", 403: "Forbidden", 404: "Not found", 405: "Wrong method", 429: "Too many requests" };
+const codeName = (code: string) => { const said = FAILS[Number(code)]?.replace(/ \(\d+\)$/, "") ?? CODES[code]; return said ? `${code} ${said}` : code; };
+type SiteDay = Usage["websites"]["days"][number];
+type CodeDay = Usage["audience"]["days"][number];
+const byteUnit = (top: number) => (top >= 1e9 ? { per: 1e9, name: "GB a day" } : { per: 1e6, name: "MB a day" });
+
 const most = <R,>(rows: R[], of: (row: R) => number) => rows.reduce((top, row) => Math.max(top, of(row)), 0);
 
 export const WIDGETS = {
   requests: kind({ title: "Website requests", section: "websites", show: (d, { days }) => <Stat value={short(d.requests)} note={change(d.requests, d.before?.requests, days)} /> }),
   visits: kind({ title: "Visits a day", section: "websites", show: (d, { days }) => <Stat value={short(d.visits)} note={change(d.visits, d.before?.visits, days)} /> }),
   failed: kind({ title: "Failed requests (5xx)", section: "websites", show: (d) => <Stat value={short(d.failed)} note={d.requests ? `${((100 * d.failed) / d.requests).toFixed(1)}% of all requests` : undefined} /> }),
+  dataSent: kind({ title: "Data sent", section: "websites", show: (d, { days }) => <Stat value={sizeOf(d.bytes)} note={change(d.bytes, d.before?.bytes, days)} /> }),
+  cached: kind({ title: "Served from cache", section: "audience", show: (d) => <Stat value={d.requests ? `${part(d.cached, d.requests)}%` : "0%"} note={`${short(d.cached)} of ${short(d.requests)} requests`} /> }),
+  visitDays: kind({ title: "Visits by day", section: "websites", unit: (d) => unitOf(most(d.days, (day) => day.visits)).name, show: (d) => <Days days={d.days} per={unitOf(most(d.days, (day) => day.visits)).per} lines={[{ name: "visits", of: (day: SiteDay) => day.visits }]} /> }),
+  dataDays: kind({ title: "Data sent by day", section: "websites", unit: (d) => byteUnit(most(d.days, (day) => day.bytes)).name, show: (d) => { const { per, name } = byteUnit(most(d.days, (day) => day.bytes)); return <Days days={d.days} per={per} lines={[{ name: name.slice(0, 2), of: (day: SiteDay) => day.bytes }]} />; } }),
+  codeDays: kind({
+    title: "Answers by day", section: "audience", unit: (d) => unitOf(most(d.days, (day) => day.fine)).name,
+    show: (d) => <Days days={d.days} per={unitOf(most(d.days, (day) => day.fine)).per} lines={[{ name: "fine (2xx)", of: (day: CodeDay) => day.fine }, { name: "moved (3xx)", of: (day: CodeDay) => day.moved }, { name: "refused (4xx)", of: (day: CodeDay) => day.refused }, { name: "failed (5xx)", of: (day: CodeDay) => day.failed }]} />,
+  }),
+  paths: kind({ title: "Top paths", section: "audience", show: (d) => <Shares type="cloudflare.path" label="Path" rows={d.paths} all={d.requests} /> }),
+  hosts: kind({ title: "Top addresses", section: "audience", show: (d) => <Shares type="cloudflare.host" label="Address" rows={d.hosts} all={d.requests} /> }),
+  countries: kind({ title: "Top countries", section: "audience", show: (d) => <Shares type="cloudflare.country" label="Country" rows={d.countries} all={d.requests} name={country} /> }),
+  codes: kind({ title: "Answers by status code", section: "audience", show: (d) => <Shares type="cloudflare.status" label="Answer" rows={d.codes} all={d.requests} name={codeName} /> }),
+  devices: kind({ title: "Devices", section: "audience", show: (d) => <Shares type="cloudflare.device" label="Device" rows={d.devices} all={d.requests} name={(text) => text.charAt(0).toUpperCase() + text.slice(1)} /> }),
+  browsers: kind({ title: "Browsers", section: "audience", show: (d) => <Shares type="cloudflare.browser" label="Browser" rows={d.browsers} all={d.requests} name={(text) => (text === "Unknown" ? "Unknown, or a program" : text)} /> }),
+  workerErrors: kind({ title: "Worker errors", section: "workers", show: (d) => <Stat value={short(d.errors)} note={d.requests ? `${((100 * d.errors) / d.requests).toFixed(1)}% of all requests` : undefined} /> }),
+  workerErrorDays: kind({ title: "Worker errors by day", section: "workers", unit: () => "a day", show: (d) => <Days days={d.days} lines={[{ name: "errors", of: (day: Usage["workers"]["days"][number]) => day.errors }]} /> }),
   workerRequests: kind({ title: "Worker requests", section: "workers", show: (d, { days }) => <Stat value={short(d.requests)} note={change(d.requests, d.before.requests, days)} /> }),
   stored: kind({ title: "Stored in R2", section: "r2", show: (d, { days }) => <Stat value={sizeOf(d.bytes)} note={change(d.bytes, d.before?.bytes, days)} /> }),
   traffic: kind({

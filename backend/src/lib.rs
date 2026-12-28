@@ -17,10 +17,13 @@
 mod approval;
 mod uploads;
 mod usage;
+use dashboards::{delete_dashboard, get_dashboards, list_metrics, save_dashboard};
 use usage::get_usage;
 use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared};
 mod cf;
+mod dashboards;
 mod deletion;
+mod filter;
 mod js;
 mod sql;
 #[cfg(test)]
@@ -44,6 +47,10 @@ rp_applet_guest::methods! {
     setAccount => set_account,
     scanCapabilities => scan_capabilities_method,
     getUsage => get_usage,
+    listMetrics => list_metrics,
+    getDashboards => get_dashboards,
+    saveDashboard => save_dashboard,
+    deleteDashboard => delete_dashboard,
     getDeletionSetting => get_deletion_setting,
     setDeletionSetting => set_deletion_setting,
     getCapabilities => get_capabilities,

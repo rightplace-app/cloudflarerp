@@ -82,12 +82,15 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
   const { go: goPages } = pagesNav;
   /** What the last page handed over was read: before that nothing is drawn, so the menu does not jump. */
   const [ready, setReady] = useState(false);
+  const [handed, setHanded] = useState<Handover>({});
 
   useEffect(() => {
     let live = true;
     void Promise.resolve(ctx.sdk?.workspaces?.takeSeed?.()).catch(() => null).then((seed) => {
       if (!live) return;
-      const { storageMenu, place, pages } = readHandover(seed);
+      const given = readHandover(seed);
+      const { storageMenu, place, pages } = given;
+      setHanded(given);
       setMenu((now) => ({ ...now, ...storageMenu }));
       if (place) go(place);
       if (pages) goPages(true);
@@ -138,5 +141,5 @@ export function useStorageMenu(ctx: AppletCtx, slug: string, connected: boolean)
     [menu.expanded, menu.children, at.place, slug, pagesNav.pages],
   );
   const nav = useMemo<StorageNav>(() => ({ ...at, publish }), [at, publish]);
-  return { menu, nav, pagesNav, ready, handover, onAction };
+  return { menu, nav, pagesNav, ready, handed, handover, onAction };
 }
