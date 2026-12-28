@@ -18,6 +18,9 @@ Reads only. Suited to a repeated run, for example every Monday.
 5. **Service tokens**: `@rightplace/cloudflare-security.listServiceTokens {}`. Note those that expire within 30 days. A token without Zero Trust access answers with an
    error: say that this part was not looked at.
 
+Long lists come back as a stub with a `kv_id`. Ask only for what you need, for example with `rprp call … --jq '[.[]|{type,name,proxied,content:.content[0:80]}]'`
+for records and `--jq '[.[]|{id,name,status,paused,development_mode}]'` for domains.
+
 ## The report
 
 The result first: "2 of 22 domains need a look" or "Nothing needs attention". Then one line for each finding: the domain, what is wrong, and what happens if
