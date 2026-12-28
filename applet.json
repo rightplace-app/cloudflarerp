@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -48,7 +48,8 @@
     "places:write",
     "navigation:write",
     "fs:local:read",
-    "native:capabilities"
+    "native:capabilities",
+    "fs:local:write"
   ],
   "categories": [
     {

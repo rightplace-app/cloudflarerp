@@ -10,7 +10,13 @@ it("a module that takes files from the person declares what Core asks for", () =
     checked++;
     // Core also refuses a file to a module: only the Applet that declares the Resource type may take one.
     expect(at).toBe(".");
-    expect(JSON.parse(readFileSync(`${at}/applet.json`, "utf8")).scopes).toEqual(expect.arrayContaining(["native:capabilities", "fs:local:read"]));
+    expect(JSON.parse(readFileSync(`${at}/applet.json`, "utf8")).scopes).toEqual(expect.arrayContaining(["native:capabilities", "fs:local:read", "fs:local:write"])); // picked, copied, sent
   }
   expect(checked).toBe(1);
+});
+
+// CMS lends its file to storage.putObject, which hands the call to the main Applet. Core passes a lent file on only to a method
+// whose Applet may read files itself.
+it("the module between a lender and the main Applet may read files too", () => {
+  expect(JSON.parse(readFileSync("modules/storage/applet.json", "utf8")).scopes).toEqual(expect.arrayContaining(["native:capabilities", "fs:local:read"]));
 });
