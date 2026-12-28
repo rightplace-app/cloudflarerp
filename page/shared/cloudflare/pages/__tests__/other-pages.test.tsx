@@ -324,6 +324,43 @@ describe("Storage", () => {
     expect(page.last("deleteKvKey")).toEqual({ namespaceId: "n1", key: "b" });
   });
 
+  it("a drawer left while it saves is left when that is done, and stays when it is refused", async () => {
+    let answer = { finish: () => {}, refuse: (_: Error) => {} };
+    page = await openPage(Storage, "cloudflare-storage", { ...answers, createBucket: () => new Promise((finish, refuse) => { answer = { finish: () => finish({}), refuse }; }) });
+    await page.press("New bucket");
+    await page.type(inputs()[0], "logs");
+    await page.press("Create", page.drawer()!);
+    await page.press("Open", page.row("media"));
+    expect(page.title()).toBe("New R2 bucket");
+    answer.refuse(new Error("Refused by Cloudflare"));
+    await page.settle(20);
+    expect(page.title()).toBe("New R2 bucket");
+    expect(page.drawer()!.textContent).toContain("Refused by Cloudflare");
+    expect(inputs()[0].value).toBe("logs");
+    await page.press("Create", page.drawer()!);
+    await page.press("Open", page.row("media"));
+    answer.finish();
+    await page.settle(50);
+    expect(page.title()).toBe("media");
+  });
+
+  it("a slow list shows the first answer after a save, not the last begun", async () => {
+    const waiting: Array<() => void> = [];
+    let slow = false, names = ["media"];
+    page = await openPage(Storage, "cloudflare-storage", {
+      ...answers, createBucket: () => { slow = true; names = ["media", "logs"]; return {}; },
+      listBuckets: async () => { if (slow) await new Promise<void>((done) => waiting.push(done)); return names.map((name) => ({ name })); },
+    });
+    await create("New bucket", "logs");
+    await page.changedElsewhere(); // the page's own save, told by RightPlace: a second read begins
+    expect(waiting).toHaveLength(2);
+    waiting[0]();
+    await page.settle(20);
+    expect(page.rowIds()).toEqual(["media", "logs"]);
+    waiting[1]();
+    await page.settle(20);
+  });
+
   it("a delete begun in one namespace does not touch the one opened after it", async () => {
     let finish!: () => void;
     const slow = new Promise<void>((resolve) => { finish = resolve; });

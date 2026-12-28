@@ -42,6 +42,15 @@ export interface CfRecordsViewProps<T> {
   /** Takes the last action's error off the page: the next one starts. */
   clearError: () => void;
   onRefresh: () => void;
+  /** Cells are edited in place; what is typed goes to `onEdit`, never to Cloudflare. A click then only chooses a cell. */
+  editing?: { onEdit: (changes: Array<{ id: string; field: string; value: unknown }>) => void; resetKey: number };
+  /** The button at the end of a row, in place of asking and deleting. */
+  rowAction?: { of: (row: T) => { label: string; icon: LucideIcon }; run: (row: T) => void };
+  rowClass?: (row: T) => string;
+  /** More buttons before Add. */
+  tools?: ReactNode;
+  /** Over the table, e.g. what is not sent yet. */
+  bar?: ReactNode;
   /** An item somebody asked for from outside (null: none, the whole list). A new `asked` asks again. */
   request?: { id: string | null; asked: number };
   /** The item in the drawer changed. */
@@ -70,7 +79,7 @@ export function CfRecordsView<T>(props: CfRecordsViewProps<T>) {
 
 function RecordsTable<T>({
   ctx, bem, rpType, resourceId, storageKey, viewLabel, icon, list, rowKey, rowLabel, columns, emptyText,
-  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail, request, onShown,
+  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail, request, onShown, editing, rowAction, rowClass, tools, bar,
 }: CfRecordsViewProps<T>) {
   const { rows } = list;
   const idOf = useCallback((row: T) => String(row[rowKey]), [rowKey]);
@@ -119,11 +128,12 @@ function RecordsTable<T>({
   /** A cell was chosen: the drawer follows, unless it holds unsaved changes. */
   const follow = useCallback((id: string) => { if (!draft.isHeld()) setTarget({ id }); }, [draft, setTarget]);
 
+  const editable = !!editing;
   const onCellClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.shiftKey || event.metaKey || event.ctrlKey || !(event.target instanceof Element)) return;
     if (event.target.closest("button, a, input, textarea, [role=button], [contenteditable=true]")) return;
     const id = event.target.closest<HTMLTableCellElement>("td[data-row-key]")?.dataset.rowKey;
-    if (id) follow(id);
+    if (id && (!editing || shownTarget.current)) follow(id);
   };
 
   // The table also reports a new active cell when its rows were sorted or read again and another row
@@ -138,15 +148,16 @@ function RecordsTable<T>({
   const onActiveCell = useCallback((info: { rowKey: string } | null) => {
     if (!info || !movedByKey.current) return;
     movedByKey.current = false;
-    follow(info.rowKey);
-  }, [follow]);
+    if (!editable || shownTarget.current) follow(info.rowKey);
+  }, [follow, editable]);
 
   // Cells are drawn by column definitions that stay the same between renders.
-  const actions = useRef({ open, child, remove, setRemoving, draft });
-  actions.current = { open, child, remove, setRemoving, draft };
+  const actions = useRef({ open, child, remove, setRemoving, draft, rowAction });
+  actions.current = { open, child, remove, setRemoving, draft, rowAction };
   const openChild = useCallback((row: T) => actions.current.draft.guard(() => actions.current.child?.open(row)), []);
   const childLabel = child?.label;
-  const removable = !!remove;
+  const removable = !!remove || !!rowAction;
+  const actOn = useCallback((row: T) => (actions.current.rowAction ? actions.current.rowAction.run(row) : actions.current.setRemoving(row)), []);
   const tableColumns = useMemo<ColumnDef<T>[]>(() => {
     const [name, ...rest] = columns;
     const named: ColumnDef<T> = {
@@ -175,13 +186,17 @@ function RecordsTable<T>({
       sortable: false,
       filterable: false,
       hideable: false,
-      cell: ({ row }) => (
-        <button type="button" title="Delete" aria-label="Delete" className={`${bem}-delete-btn flex h-6 w-6 items-center justify-center rounded hover:bg-destructive/10`} onClick={(e) => { e.stopPropagation(); actions.current.setRemoving(row); }}>
-          <Trash2 size={13} className="opacity-70" />
-        </button>
-      ),
+      editable: false,
+      cell: ({ row }) => {
+        const { label, icon: Icon } = actions.current.rowAction?.of(row) ?? { label: "Delete", icon: Trash2 };
+        return (
+          <button type="button" title={label} aria-label={label} className={`${bem}-delete-btn flex h-6 w-6 items-center justify-center rounded hover:bg-destructive/10`} onClick={(e) => { e.stopPropagation(); actOn(row); }}>
+            <Icon size={13} className="opacity-70" />
+          </button>
+        );
+      },
     }];
-  }, [columns, bem, childLabel, removable, idOf, openChild]);
+  }, [columns, bem, childLabel, removable, idOf, openChild, actOn]);
 
   const rowMenu = useCallback(
     ({ rowKey: id }: { rowKey: string | null }): ContextMenuItem[] => {
@@ -189,10 +204,11 @@ function RecordsTable<T>({
       if (!row) return [];
       const items: ContextMenuItem[] = [{ label: "Open", icon: PanelRight, onAction: () => open(idOf(row)) }];
       if (childLabel) items.push({ label: childLabel, icon, onAction: () => openChild(row) });
-      if (removable) items.push({ label: "Delete", icon: Trash2, danger: true, onAction: () => setRemoving(row) });
+      const action = actions.current.rowAction?.of(row) ?? { label: "Delete", icon: Trash2 };
+      if (removable) items.push({ ...action, danger: action.icon === Trash2, onAction: () => actOn(row) });
       return items;
     },
-    [rows, idOf, open, childLabel, icon, openChild, removable],
+    [rows, idOf, open, childLabel, icon, openChild, removable, actOn],
   );
 
   // ── Drawer ────────────────────────────────────────────────────────────────
@@ -258,8 +274,10 @@ function RecordsTable<T>({
 
   return (
     <div className={`${bem} comp-cloudflare-records flex h-full min-h-0`}>
+      <div className="flex min-w-0 flex-1 flex-col">
+      {bar}
       <div
-        className={`comp-cloudflare-records__table min-w-0 flex-1 ${CELL_LINES} [&_.smart-table>.border-b]:border-header-border [&_.smart-table>.border-t]:border-header-border [&_.smart-table>.border-t>.border-t]:border-header-border [&_.smart-table]:[--card-foreground:var(--foreground)] [&_.smart-table]:[--card:var(--background)]`}
+        className={`comp-cloudflare-records__table min-h-0 flex-1 ${CELL_LINES} [&_.smart-table>.border-b]:border-header-border [&_.smart-table>.border-t]:border-header-border [&_.smart-table>.border-t>.border-t]:border-header-border [&_.smart-table]:[--card-foreground:var(--foreground)] [&_.smart-table]:[--card:var(--background)]`}
         onClick={onCellClick}
         onKeyDownCapture={onKey}
       >
@@ -268,7 +286,15 @@ function RecordsTable<T>({
             data={rows}
             columns={tableColumns}
             rowKey={rowKey}
-            rowClassName="group/cfrow"
+            rowClassName={rowClass ? (row) => `group/cfrow ${rowClass(row)}` : "group/cfrow"}
+            {...(editing && {
+              editable: true,
+              trackChanges: false,
+              enableFillHandle: true,
+              resetChangesKey: editing.resetKey,
+              onCellEdit: (id: string, field: string, value: unknown) => editing.onEdit([{ id, field, value }]),
+              onPasteCells: (cells: Array<{ rowKey: string; columnId: string; value: string }>) => editing.onEdit(cells.map((c) => ({ id: c.rowKey, field: c.columnId, value: c.value }))),
+            })}
             rowHeight={32}
             sortable
             filterable
@@ -299,6 +325,7 @@ function RecordsTable<T>({
                   {list.loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   Refresh
                 </Button>
+                {tools}
                 {add && (
                   <Button size="sm" className="comp-cloudflare-records__add gap-1.5" onClick={() => { if (target !== "add") draft.guard(() => { clearError(); setTarget("add"); }); }} disabled={busy}>
                     <Plus size={14} />
@@ -313,6 +340,7 @@ function RecordsTable<T>({
         ) : (
           <CfTableSkeleton columns={columns.map((column) => ({ name: String(column.header ?? ""), width: column.width }))} label={`Loading ${viewLabel.toLowerCase()}`} />
         )}
+      </div>
       </div>
 
       {(adding || shown) && (

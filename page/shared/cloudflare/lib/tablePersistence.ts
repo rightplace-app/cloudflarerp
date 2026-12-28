@@ -85,3 +85,14 @@ export async function loadPanelWidth(ctx: AppletCtx): Promise<number> {
 export async function savePanelWidth(ctx: AppletCtx, width: number): Promise<void> {
   await ctx.sdk.appletState?.set({ ...ANYWHERE, scopeKey: PANEL_WIDTH_KEY, valueJson: String(clampPanelWidth(width)) });
 }
+
+/** Any other JSON kept for this Cloudflare Resource. Null when nothing is kept or it is not JSON; throws when it could not be read. */
+export async function loadKept(ctx: AppletCtx, key: string): Promise<unknown> {
+  const raw = await ctx.sdk.appletState?.get(placeOf(ctx, key));
+  try { return raw == null ? null : JSON.parse(raw); } catch { return null; }
+}
+
+export async function saveKept(ctx: AppletCtx, key: string, value: unknown): Promise<void> {
+  if (!ctx.sdk.appletState) throw new Error("nothing can be kept here");
+  await ctx.sdk.appletState.set({ ...placeOf(ctx, key), valueJson: JSON.stringify(value) });
+}

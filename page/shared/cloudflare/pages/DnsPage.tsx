@@ -4,24 +4,22 @@
 import { useCallback, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
-import { Eraser, Globe, ListTree, Waypoints } from "lucide-react";
+import { Eraser, Globe, ListTree } from "lucide-react";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
-import { CfDetails, CfFacts, CfSection, DeleteButton, EditButton } from "../../cloudflare/components/CfDrawer.js";
+import { CfDetails, CfFacts, CfSection } from "../../cloudflare/components/CfDrawer.js";
 import { CfCrumb, CfError, CfPageBar } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
-import { formatDate, numberColumn, pickColumn, statusCell, textColumn } from "../../cloudflare/components/columns.js";
+import { pickColumn, statusCell, textColumn } from "../../cloudflare/components/columns.js";
 import { useCfList } from "../../cloudflare/components/useCfData.js";
 import { useAsyncAction, useCfMethods } from "../../cloudflare/components/useCfMethods.js";
-import { useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
+import { useDraftGuard } from "../../cloudflare/components/useDraftGuard.js";
 import type { CfDnsRecord, CfZone } from "../../cloudflare/lib/types.js";
-import DnsRecordForm, { type DnsRecordFormInput } from "./DnsRecordForm.js";
+import { DnsRecords } from "./DnsRecords.js";
 
 const DNS = "@rightplace/cloudflare-dns";
 const BEM = "comp-cloudflare-dns";
 
-const proxyLabel = (r: CfDnsRecord) => (r.proxied ? "proxied" : "DNS only");
-const ttlLabel = (ttl: number) => (ttl === 1 ? "auto" : String(ttl));
 const devModeLabel = (z: CfZone) => (z.development_mode > 0 ? "on" : "off");
 
 export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
@@ -73,16 +71,6 @@ export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
       pickColumn("dev", "Dev mode", zones.rows, devModeLabel),
     ],
     [zones.rows],
-  );
-  const recordColumns = useMemo(
-    () => [
-      textColumn<CfDnsRecord>("name", "Name", (r) => r.name, { width: 280, minWidth: 160 }),
-      pickColumn("type", "Type", records.rows, (r) => r.type, { width: 90 }),
-      textColumn<CfDnsRecord>("content", "Content", (r) => r.content, { width: 320 }),
-      pickColumn("proxied", "Proxy", records.rows, proxyLabel, { width: 110 }),
-      numberColumn<CfDnsRecord>("ttl", "TTL", (r) => r.ttl, { cell: ({ value }) => ttlLabel(Number(value)) }),
-    ],
-    [records.rows],
   );
 
   return (
@@ -147,58 +135,17 @@ export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
               )}
             />
           ) : (
-            <CfRecordsView<CfDnsRecord>
+            <DnsRecords
+              key={zone.id}
               ctx={ctx}
-              bem={`${BEM}__records`}
-              rpType="cloudflare.dns-record"
               resourceId={resourceId}
-              storageKey={`table:records:${zone.id}`}
-              viewLabel="All records"
-              icon={Waypoints}
-              list={records}
-              rowKey="id"
-              rowLabel={(r) => `${r.type} ${r.name}`}
-              columns={recordColumns}
-              emptyText="No DNS records in this zone."
+              call={call}
+              zone={zone}
+              records={records}
               busy={busy}
               runAction={runAction}
-              draft={draft}
+              guard={draft}
               clearError={clearError}
-              onRefresh={() => void records.reload()}
-              add={{
-                label: "Add record",
-                title: "Add DNS record",
-                render: (done) => (
-                  <DnsRecordForm
-                    draft={draft}
-                    onDone={done}
-                    onSubmit={async (input) => {
-                      await call(`${DNS}.createDnsRecord`, { zoneId: zone.id, ...input });
-                      await records.reload();
-                    }}
-                  />
-                ),
-              }}
-              remove={(r) => ({
-                title: "Delete DNS record",
-                message: `Delete ${r.type} record ${r.name}? This can break live traffic.`,
-                run: async () => {
-                  await call(`${DNS}.deleteDnsRecord`, { zoneId: zone.id, recordId: r.id });
-                  await records.reload();
-                },
-              })}
-              renderDetail={(r, { askRemove }) => (
-                <RecordDetail
-                  record={r}
-                  busy={busy}
-                  draft={draft}
-                  onRemove={askRemove}
-                  onSave={async (input) => {
-                    await call(`${DNS}.updateDnsRecord`, { zoneId: zone.id, recordId: r.id, ...input });
-                    await records.reload();
-                  }}
-                />
-              )}
             />
           )}
         </div>
@@ -221,42 +168,5 @@ export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
         {discardModal}
       </div>
     </CapabilityGate>
-  );
-}
-
-function RecordDetail({ record, busy, draft, onSave, onRemove }: {
-  record: CfDnsRecord;
-  busy: boolean;
-  draft: DraftGuard;
-  onSave: (input: DnsRecordFormInput) => Promise<void>;
-  onRemove: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  if (editing) return <DnsRecordForm record={record} draft={draft} onDone={() => setEditing(false)} onSubmit={onSave} />;
-  return (
-    <CfDetails>
-      <CfSection
-        title="Record"
-        actions={
-          <>
-            <EditButton disabled={busy} onClick={() => setEditing(true)} />
-            <DeleteButton disabled={busy} onClick={onRemove} />
-          </>
-        }
-      >
-        <CfFacts
-          facts={[
-            ["Type", record.type],
-            ["Name", record.name],
-            ["Content", record.content],
-            ["Proxy", proxyLabel(record)],
-            ["TTL", ttlLabel(record.ttl)],
-            ["Priority", record.priority],
-            ["Comment", record.comment],
-            ["Modified", formatDate(record.modified_on)],
-          ]}
-        />
-      </CfSection>
-    </CfDetails>
   );
 }

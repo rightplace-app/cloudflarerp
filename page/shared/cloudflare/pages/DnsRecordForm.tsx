@@ -1,4 +1,4 @@
-// Create / edit a DNS record, in the drawer.
+// A new DNS record, or another content for one, in the drawer. It joins the changes that are sent together.
 
 import { useState } from "react";
 import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@rightplace/ui";
@@ -31,6 +31,7 @@ export interface DnsRecordFormInput {
   ttl: number;
   proxied: boolean;
   priority?: number;
+  comment?: string;
 }
 
 export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
@@ -46,6 +47,7 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
     ttl: record?.ttl ?? 1,
     proxied: record?.proxied ?? false,
     priority: record?.priority,
+    comment: record?.comment ?? "",
     parts: Object.fromEntries((PARTS[record?.type ?? ""] ?? []).map(({ key }) => [key, String(record?.data?.[key] ?? "")])),
   };
   // The record as it was when the form opened: a newer copy does not overwrite what is typed.
@@ -57,6 +59,7 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
   const [proxied, setProxied] = useState(initial.proxied);
   const [priority, setPriority] = useState<number | undefined>(initial.priority);
   const [parts, setParts] = useState<Record<string, string>>(initial.parts);
+  const [comment, setComment] = useState(initial.comment);
   const fields = PARTS[type];
 
   const needsPriority = type === "MX";
@@ -64,20 +67,20 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
     && (fields ? fields.every(({ key, number }) => number ? /^\d+$/.test((parts[key] ?? "").trim()) : (parts[key] ?? "").trim() !== "") : content.trim() !== "")
     && (!needsPriority || priority !== undefined);
   const dirty = type !== initial.type || name !== initial.name || content !== initial.content
-    || ttl !== initial.ttl || proxied !== initial.proxied || priority !== initial.priority
+    || ttl !== initial.ttl || proxied !== initial.proxied || priority !== initial.priority || comment !== initial.comment
     || !!fields?.some(({ key }) => (parts[key] ?? "") !== (initial.parts[key] ?? ""));
   const types = RECORD_TYPES.includes(type) ? RECORD_TYPES : [...RECORD_TYPES, type];
 
   return (
     <CfForm
-      submitLabel={record ? "Save" : "Create"}
+      submitLabel={record ? "Keep change" : "Add to changes"}
       valid={valid}
       dirty={dirty}
       draft={draft}
       changedElsewhere={JSON.stringify(now) !== JSON.stringify(initial) && "record"}
       onSubmit={() => onSubmit(fields
-        ? { type, name: name.trim(), data: Object.fromEntries(fields.map(({ key, number }) => [key, number ? Number(parts[key]) : parts[key].trim()])), ttl, proxied: false }
-        : { type, name: name.trim(), content: content.trim(), ttl, proxied, priority })}
+        ? { type, name: name.trim(), data: Object.fromEntries(fields.map(({ key, number }) => [key, number ? Number(parts[key]) : parts[key].trim()])), ttl, proxied: false, comment: comment.trim() }
+        : { type, name: name.trim(), content: content.trim(), ttl, proxied, priority, comment: comment.trim() })}
       onDone={onDone}
     >
       <CfField label="Type">
@@ -121,6 +124,9 @@ export default function DnsRecordForm({ record, draft, onDone, onSubmit }: {
           </CfField>
         )}
       </div>
+      <CfField label="Comment">
+        <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="What this record is for" />
+      </CfField>
       {!fields && (
         <label className="comp-cloudflare-dns__proxied flex items-center gap-2">
           <Switch checked={proxied} onCheckedChange={setProxied} />
