@@ -43,6 +43,12 @@ describe("isDestructiveSql", () => {
     expect(isDestructiveSql("SELECT * FROM t")).toBe(false);
     expect(isDestructiveSql("INSERT INTO t VALUES (1)")).toBe(false);
   });
+  it("flags one behind comments or common tables", () => {
+    expect(isDestructiveSql("-- tidy up\n/* all */ DELETE FROM t")).toBe(true);
+    expect(isDestructiveSql("WITH old AS (SELECT id FROM t) DELETE FROM t WHERE id IN (SELECT id FROM old)")).toBe(true);
+    expect(isDestructiveSql("-- delete nothing\nSELECT 1")).toBe(false);
+    expect(isDestructiveSql("WITH a AS (SELECT 1) SELECT * FROM a")).toBe(false);
+  });
   it("flags a destructive statement anywhere in a multi-statement string", () => {
     expect(isDestructiveSql("SELECT 1; DROP TABLE t")).toBe(true);
   });
