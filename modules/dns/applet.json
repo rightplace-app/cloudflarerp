@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-dns",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "name": "Cloudflare DNS",
   "author": "RightPlace Team",
   "icon": "Globe",
@@ -624,6 +624,420 @@
         "safety:destructive",
         "kind:action"
       ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.listRedirects",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "The redirect rules of a domain, in their order: when, where to, which status.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.saveRedirect",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Send visitors of an address elsewhere, or change the redirect ruleId names (give all of it again). The host must be a proxied name of this domain. keepPath sends /a to the same /a there. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ruleId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Such as old.example.com."
+          },
+          "path": {
+            "type": "string",
+            "description": "Every page when not given."
+          },
+          "pathBegins": {
+            "type": "boolean",
+            "description": "true: also what is below the path."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A whole address, such as https://example.com/new."
+          },
+          "keepPath": {
+            "type": "boolean"
+          },
+          "keepQuery": {
+            "type": "boolean",
+            "description": "true when not given."
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              301,
+              302,
+              307,
+              308
+            ],
+            "description": "301 when not given. 302 while it may change."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "host",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.listFirewallRules",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "The domain's own firewall rules, in their order: when (Cloudflare's rule language) and what happens.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.saveFirewallRule",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Block or question some requests to a domain, or change the rule ruleId names (give all of it again). expression is Cloudflare's rule language, such as (ip.src.country in {\"KP\"} and http.request.uri.path eq \"/login\"). An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ruleId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "managed_challenge",
+              "js_challenge",
+              "challenge",
+              "log"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "name",
+          "expression",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.deleteRule",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Delete one redirect or firewall rule of a domain. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "redirect",
+              "firewall"
+            ]
+          },
+          "ruleId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "kind",
+          "ruleId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.getMailForwarding",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Cloudflare's mail forwarding for a domain: whether it is on, which address goes where, what happens to the rest, and which target addresses were verified.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.saveMailForward",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Forward mail for an address of the domain to another mailbox; address * is every name without a forward of its own. The target must be verified (addMailAddress). An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "description": "info@example.com, or *."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "address",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.deleteMailForward",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Delete one mail forward (an id of getMailForwarding). An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ruleId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId",
+          "ruleId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.addMailAddress",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Let Cloudflare ask a mailbox to accept forwarded mail; it sends a mail there. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.enableMailForwarding",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Turn on Cloudflare's mail forwarding for a domain: its MX and SPF records are added and locked. Not for a domain whose mailboxes are elsewhere. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
     }
   ],
   "tools": [
@@ -638,7 +1052,17 @@
     "@rightplace/cloudflare-dns.createDnsRecord",
     "@rightplace/cloudflare-dns.updateDnsRecord",
     "@rightplace/cloudflare-dns.deleteDnsRecord",
-    "@rightplace/cloudflare-dns.changeDnsRecords"
+    "@rightplace/cloudflare-dns.changeDnsRecords",
+    "@rightplace/cloudflare-dns.listRedirects",
+    "@rightplace/cloudflare-dns.saveRedirect",
+    "@rightplace/cloudflare-dns.listFirewallRules",
+    "@rightplace/cloudflare-dns.saveFirewallRule",
+    "@rightplace/cloudflare-dns.deleteRule",
+    "@rightplace/cloudflare-dns.getMailForwarding",
+    "@rightplace/cloudflare-dns.saveMailForward",
+    "@rightplace/cloudflare-dns.deleteMailForward",
+    "@rightplace/cloudflare-dns.addMailAddress",
+    "@rightplace/cloudflare-dns.enableMailForwarding"
   ],
   "skills": [
     {
@@ -692,6 +1116,58 @@
         },
         {
           "method": "@rightplace/cloudflare-dns.getZoneSettings"
+        }
+      ]
+    },
+    {
+      "id": "redirect-or-block-visitors",
+      "title": "Redirect or block visitors of a website",
+      "description": "Sends an old address to a new one, and blocks or questions unwanted visitors with Cloudflare's rules. Use for \"redirect the old domain to the new one\", \"send /shop to the new shop\", \"block visitors from this country\", \"stop these login attempts\".",
+      "path": "skills/redirect-or-block-visitors.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-dns.listZones"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listRedirects"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.saveRedirect"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listFirewallRules"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.saveFirewallRule"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.deleteRule"
+        }
+      ]
+    },
+    {
+      "id": "forward-mail",
+      "title": "Forward mail of a domain",
+      "description": "Forwards mail for addresses of a domain to an ordinary mailbox with Cloudflare's mail forwarding. Use for \"forward info@example.com to my Gmail\", \"where does the mail for this address go?\", \"send all mail of this domain to me\".",
+      "path": "skills/forward-mail.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-dns.listZones"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.listDnsRecords"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.getMailForwarding"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.saveMailForward"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.addMailAddress"
+        },
+        {
+          "method": "@rightplace/cloudflare-dns.enableMailForwarding"
         }
       ]
     }

@@ -7,8 +7,10 @@
 //! params the Node sidecar sent through `host-ctx.ts`.
 
 mod cf;
+mod rules;
 
 use cf::{cf_api, cf_api_all, js_string, log_activity, str_param, truthy, Req, R};
+use rules::{add_mail_address, delete_mail_forward, delete_rule, enable_mail_forwarding, get_mail_forwarding, list_firewall_rules, list_redirects, save_firewall_rule, save_mail_forward, save_redirect};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -28,6 +30,16 @@ rp_applet_guest::methods! {
     updateDnsRecord => update_dns_record,
     deleteDnsRecord => delete_dns_record,
     changeDnsRecords => change_dns_records,
+    listRedirects => list_redirects,
+    saveRedirect => save_redirect,
+    listFirewallRules => list_firewall_rules,
+    saveFirewallRule => save_firewall_rule,
+    deleteRule => delete_rule,
+    getMailForwarding => get_mail_forwarding,
+    saveMailForward => save_mail_forward,
+    deleteMailForward => delete_mail_forward,
+    addMailAddress => add_mail_address,
+    enableMailForwarding => enable_mail_forwarding,
 }
 
 fn do_sync_zones(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {

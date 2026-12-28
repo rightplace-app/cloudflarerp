@@ -1,0 +1,21 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Redirect the old domain to the new one",
+    "Send /shop to our new shop address",
+    "Block visitors from this country",
+    "Someone keeps trying to log in to our site, stop it",
+    "cloudflare redirect rule 301",
+    "Make www go to the address without www",
+    "We changed our name, old links should still work",
+    "Only people from Canada may open the login page",
+    "cloudflare firewall rule block ip",
+    "Which redirects are set for this domain?",
+    "A page moved, how do people with the old link find it?",
+    "Bots hammer our contact form",
+    "Turn off that firewall rule again",
+    "Show a check before people reach the admin page",
+    "point every page of the old site to the same page on the new one",
+    "stop spam trafic from one ip adress"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Forward info@example.com to my Gmail",
+    "Where does the mail for hello@ go?",
+    "Send all mail of this domain to me",
+    "cloudflare email routing forward address",
+    "I want an address at our domain without paying for a mailbox",
+    "Stop forwarding the old employee's address",
+    "Change where the support mail goes",
+    "Set up a catch-all for the domain",
+    "somebody wrote to sales@ and I never saw it, does it go anywhere?",
+    "Which addresses of our domain are forwarded?",
+    "Can customers write to contact@ourshop and I read it in my normal inbox?",
+    "turn on mail forwarding for the new domain",
+    "make a mail adress for the campaign that lands with me"
+  ]
+}

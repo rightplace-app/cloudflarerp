@@ -540,6 +540,108 @@ fn zone_setting(call: &Call) -> Q {
     Ok(Ask { action: format!("zone settings {}", zone.id), label: format!("Change every setting of {}", zone.shown()), title: format!("Change {setting} of {}", zone.shown()), items, warning: Some("This changes how the live site is served.".into()), seen: now.value()["value"].clone(), hour: None })
 }
 
+/// The one rule `ruleId` names, as it is now; `Unread` when nobody can tell.
+fn rule_now(call: &Call, zone: &Zone, kind: &str) -> Q<Now> {
+    let phase = match kind {
+        "redirect" => "http_request_dynamic_redirect",
+        "firewall" => "http_request_firewall_custom",
+        _ => return refuse("kind is redirect or firewall"),
+    };
+    let id = call.id("ruleId")?;
+    match call.read(format!("zones/{}/rulesets/phases/{phase}/entrypoint", zone.id), "rule")? {
+        Now::Unread => Ok(Now::Unread),
+        Now::Is(set) => set["rules"].as_array().into_iter().flatten().find(|rule| rule["id"] == id).cloned().map_or_else(|| refuse("There is no such rule. Nothing was changed."), |rule| Ok(Now::Is(rule))),
+    }
+}
+
+fn rule_lines(rule: &Value) -> Vec<String> {
+    let to = &rule["action_parameters"]["from_value"]["target_url"];
+    let to = if to["value"].is_string() { &to["value"] } else { &to["expression"] };
+    let does = if to.is_string() { format!("Go to: {}", plain(to)) } else { format!("Does: {}", plain(&rule["action"])) };
+    [lines(&format!("When: {}", plain(&rule["expression"]))), lines(&does)].concat()
+}
+
+/// Redirects and firewall rules decide who reaches the site at all.
+fn rule(verb: &str, call: &Call) -> Q {
+    let zone = call.zone()?;
+    let kind = match verb { "saveRedirect" => "redirect", "saveFirewallRule" => "firewall", _ => call.text("kind")? };
+    let what = if kind == "firewall" { "firewall rule" } else { "redirect" };
+    let now = if call.params["ruleId"].is_string() { Some(rule_now(call, &zone, kind)?) } else { None };
+    let seen = now.as_ref().map_or(Value::Null, |now| now.value().clone());
+    let was = |now: &Now| now.name("description", "");
+    if verb == "deleteRule" {
+        let now = now.map_or_else(|| refuse("ruleId is required"), Ok)?;
+        return Ok(deletion(what, format!("{} of {}", was(&now), zone.shown()), rule_lines(now.value()), LIVE, &now));
+    }
+    let mut items: Vec<String> = Vec::new();
+    if let Some(now) = &now {
+        items.push(format!("Now: {}", was(now)));
+        items.extend(rule_lines(now.value()));
+        items.push("Then:".into());
+    }
+    if verb == "saveRedirect" {
+        let begins = call.params["pathBegins"] == true;
+        let path = call.params["path"].as_str().unwrap_or_default();
+        items.extend(lines(&format!("From: {}{path}{}", call.text("host")?, if path.is_empty() || path == "/" { ", every page" } else if begins { " and what is below it" } else { "" })));
+        items.extend(lines(&format!("To: {}{}", call.text("to")?, if call.params["keepPath"] == true { ", with the same path" } else { "" })));
+        let status = call.params["status"].as_u64().unwrap_or(301);
+        items.push(format!("Answer: {status}{}", if matches!(status, 301 | 308) { ", which browsers keep: it is hard to take back" } else { "" }));
+    } else {
+        items.extend(lines(&format!("When: {}", call.text("expression")?)));
+        items.extend(lines(&format!("Does: {}", call.text("action")?)));
+    }
+    if call.params["enabled"] == false {
+        items.push("Switched off for now.".into());
+    }
+    let warning = if verb == "saveRedirect" { "Visitors of these pages are sent elsewhere at once." } else { "A rule that fits too much locks visitors out, also you." };
+    Ok(Ask { action: format!("{verb} {}", zone.id), label: format!("Change every {what} of {}", zone.shown()), title: format!("{} a {what} of {}", if now.is_some() { "Change" } else { "Add" }, zone.shown()), items, warning: Some(warning.into()), seen, hour: None })
+}
+
+fn mail(verb: &str, call: &Call) -> Q {
+    if verb == "addMailAddress" {
+        let email = call.text("email")?;
+        return Ok(Ask { action: "mail address".into(), label: "Add addresses mail may be forwarded to".into(), title: format!("Ask {email} to accept forwarded mail"), items: vec!["Cloudflare sends a mail there. Forwarding works once somebody there says yes.".into()], warning: None, seen: Value::Null, hour: None });
+    }
+    let zone = call.zone()?;
+    let base = format!("zones/{}/email/routing", zone.id);
+    if verb == "enableMailForwarding" {
+        let records = call.read(format!("zones/{}/dns_records?type=MX&per_page=100", zone.id), "domain")?;
+        let mx: Vec<String> = records.value().as_array().into_iter().flatten().filter(|one| one["type"] == "MX").map(record_text).collect();
+        let mut items = vec!["Cloudflare adds its own MX and SPF records and locks them.".to_owned()];
+        if records.unread() {
+            items.push("Where the mail goes now could not be read.".into());
+        } else if mx.is_empty() {
+            items.push("No mail server is set for this domain now.".into());
+        } else {
+            items.push("Mail goes to these servers now:".into());
+            items.extend(mx.iter().flat_map(|one| lines(one)));
+        }
+        let warning = if records.unread() || !mx.is_empty() { "The mailboxes of this domain can stop getting mail." } else { "Mail to this domain then goes through Cloudflare." };
+        return Ok(Ask { action: format!("mail on {}", zone.id), label: format!("Turn on mail forwarding for {}", zone.shown()), title: format!("Turn on mail forwarding for {}", zone.shown()), items, warning: Some(warning.into()), seen: json!(mx), hour: None });
+    }
+    let words = |rule: &Value| format!("{} → {}", rule["matchers"][0]["value"].as_str().unwrap_or("every other address"), rule["actions"][0]["value"][0].as_str().unwrap_or("nobody: it is dropped"));
+    if verb == "deleteMailForward" {
+        let now = call.read(format!("{base}/rules/{}", call.id("ruleId")?), "mail forward")?;
+        return Ok(deletion("mail forward", format!("of {}", zone.shown()), if now.unread() { vec![] } else { vec![words(now.value())] }, "Mail to this address is then no longer delivered there.", &now));
+    }
+    let (address, to) = (call.text("address")?, call.text("to")?);
+    let now = if address == "*" { call.read(format!("{base}/rules/catch_all"), "mail forward")? } else {
+        match call.read(format!("{base}/rules?per_page=50"), "domain")? {
+            Now::Unread => Now::Unread,
+            Now::Is(all) => Now::Is(all.as_array().into_iter().flatten().find(|rule| rule["matchers"][0]["value"].as_str().is_some_and(|one| one.eq_ignore_ascii_case(address))).cloned().unwrap_or(Value::Null)),
+        }
+    };
+    let shown = if address == "*" { format!("every other address of {}", zone.shown()) } else { address.to_owned() };
+    let mut items = Vec::new();
+    if now.unread() {
+        items.push("Where it goes now could not be read.".into());
+    } else if !now.value().is_null() {
+        items.push(format!("Now: {}", words(now.value())));
+    }
+    items.push(format!("Then: {shown} → {to}"));
+    Ok(Ask { action: format!("mail {}", zone.id), label: format!("Decide where the mail of {} goes", zone.shown()), title: format!("Forward mail for {shown}"), items, warning: Some(format!("{to} then gets this mail, also what others must not read.")), seen: now.value().clone(), hour: None })
+}
+
 fn purge(call: &Call) -> Q {
     let zone = call.zone()?;
     let files: Vec<String> = call.params["files"].as_array().into_iter().flatten().map(plain).collect();
@@ -935,6 +1037,8 @@ fn question(call: &Call, method: &str) -> Q {
         ("dns", "changeDnsRecords") => change_records(call),
         ("dns", "updateZoneSetting") => zone_setting(call),
         ("dns", "purgeCache") => purge(call),
+        ("dns", "saveRedirect" | "saveFirewallRule" | "deleteRule") => rule(verb, call),
+        ("dns", "saveMailForward" | "deleteMailForward" | "addMailAddress" | "enableMailForwarding") => mail(verb, call),
         ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),
         ("storage", "deleteBucket" | "deleteObjects" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
         ("tunnels", "updateTunnelConfig" | "deleteTunnel") => tunnel(verb, call),

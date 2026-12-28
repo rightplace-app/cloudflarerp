@@ -56,7 +56,7 @@ fn zone() -> (&'static str, Value) {
 fn every_method_that_deletes_or_changes_asks_and_no_other() {
     const FREE: &[&str] = &[
         // They only read, or read Cloudflare into this Applet's own copy.
-        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "listMetrics", "getDashboards", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
+        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "listMetrics", "getDashboards", "syncZones", "listZones", "getZone", "getZoneSettings", "listRedirects", "listFirewallRules", "getMailForwarding", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
         "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listWorkerVersions", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
@@ -95,7 +95,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (35, 60, 1));
+    assert_eq!((asking, free, checks), (42, 63, 1));
 }
 
 #[test]
@@ -130,6 +130,29 @@ fn an_agent_makes_dashboards_freely_and_asks_before_it_takes_a_layout_away() {
     let answer = ask("core.saveDashboard", json!({ "dashboardId": "main", "metrics": ["paths"] }));
     assert_eq!((&answer["answer"], answer["title"].as_str().unwrap().starts_with("Lay the dashboard Overview out anew"), &answer["warning"]), (&json!("ask"), true, &Value::Null));
     assert_eq!(ask("core.deleteDashboard", json!({ "dashboardId": "gone" }))["answer"], "refuse");
+}
+
+#[test]
+fn redirects_firewall_rules_and_mail_say_what_was_and_what_comes() {
+    const SET: &str = "zones/z1/rulesets/phases/http_request_dynamic_redirect/entrypoint";
+    let old = json!({ "id": "r1", "description": "Old shop", "expression": "(http.host eq \"a.test\")", "action": "redirect", "action_parameters": { "from_value": { "target_url": { "value": "https://b.test" } } } });
+    let mx = json!([{ "type": "MX", "name": "example.com", "content": "mail.host.test", "priority": 10 }]);
+    let forward = json!([{ "id": "m1", "matchers": [{ "type": "literal", "value": "info@example.com" }], "actions": [{ "type": "forward", "value": ["ann@x.test"] }] }]);
+    cloudflare(&[zone(), (SET, json!({ "id": "set", "rules": [old] })), ("zones/z1/dns_records?type=MX&per_page=100", mx), ("zones/z1/email/routing/rules?per_page=50", forward.clone()), ("zones/z1/email/routing/rules/m1", forward[0].clone())]);
+    let answer = ask("dns.saveRedirect", json!({ "zoneId": "z1", "host": "old.example.com", "to": "https://example.com", "keepPath": true }));
+    assert_eq!((&answer["title"], &answer["items"]), (&json!("Add a redirect of example.com"), &json!(["From: old.example.com, every page", "To: https://example.com, with the same path", "Answer: 301, which browsers keep: it is hard to take back"])));
+    let answer = ask("dns.saveRedirect", json!({ "zoneId": "z1", "ruleId": "r1", "host": "a.test", "path": "/x", "to": "https://c.test", "status": 302 }));
+    assert_eq!(answer["items"], json!(["Now: Old shop", "When: (http.host eq \"a.test\")", "Go to: https://b.test", "Then:", "From: a.test/x", "To: https://c.test", "Answer: 302"]));
+    assert_eq!(ask("dns.deleteRule", json!({ "zoneId": "z1", "kind": "redirect", "ruleId": "r1" }))["title"], "Delete redirect Old shop of example.com");
+    assert_eq!(ask("dns.deleteRule", json!({ "zoneId": "z1", "kind": "redirect", "ruleId": "r9" }))["answer"], "refuse");
+    let answer = ask("dns.saveFirewallRule", json!({ "zoneId": "z1", "name": "N", "expression": "(cf.client.bot)", "action": "block" }));
+    assert_eq!((&answer["items"], answer["warning"].as_str().unwrap().contains("also you")), (&json!(["When: (cf.client.bot)", "Does: block"]), true));
+    let answer = ask("dns.saveMailForward", json!({ "zoneId": "z1", "address": "INFO@example.com", "to": "bob@x.test" }));
+    assert_eq!(answer["items"], json!(["Now: info@example.com → ann@x.test", "Then: INFO@example.com → bob@x.test"]));
+    assert_eq!(ask("dns.deleteMailForward", json!({ "zoneId": "z1", "ruleId": "m1" }))["items"], json!(["info@example.com → ann@x.test"]));
+    let answer = ask("dns.enableMailForwarding", json!({ "zoneId": "z1" }));
+    assert!(answer["warning"].as_str().unwrap().contains("stop getting mail") && answer["items"].to_string().contains("mail.host.test"));
+    assert_eq!(ask("dns.addMailAddress", json!({ "email": "bob@x.test" }))["title"], "Ask bob@x.test to accept forwarded mail");
 }
 
 #[test]
