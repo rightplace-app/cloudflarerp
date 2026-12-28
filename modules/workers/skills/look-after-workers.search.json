@@ -1,0 +1,21 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Which version of the worker is live and when was it deployed?",
+    "Roll back the last deployment of my worker",
+    "Undo yesterday's deploy of the API",
+    "Is our Cloudflare Worker failing?",
+    "Go back to the previous version of the Pages site",
+    "cloudflare worker rollback version",
+    "Who deployed the api worker last?",
+    "What is this worker connected to?",
+    "Since the update the API gives errors, put the old one back",
+    "Add a secret to a Cloudflare Worker",
+    "When does the cleanup worker run?",
+    "The landing page looks broken since this morning's deploy, bring back the old one",
+    "Which of our workers had errors this week?",
+    "what changed in the worker on friday",
+    "list all our workers and pages projects",
+    "The new release was a mistake, can we return to the one before?"
+  ]
+}

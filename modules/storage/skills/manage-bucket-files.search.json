@@ -1,0 +1,21 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Delete the old files from my R2 bucket",
+    "Upload this picture to the bucket",
+    "What is in our largest bucket?",
+    "Is the backups bucket open to the public?",
+    "cloudflare r2 list files folder",
+    "Put report.pdf where the website can load it",
+    "How much space do our buckets use?",
+    "Clean up everything in the bucket that nobody touched since summer",
+    "Send me the public link of logo.svg in the assets bucket",
+    "which cloudflare bucket has the installers",
+    "Replace the price list on the CDN with this one",
+    "remove the test pictures we put in r2 yesterday",
+    "I need this file online so that a customer can download it",
+    "Our storage bill at Cloudflare went up, what is lying around there?",
+    "Can strangers see the files we keep at Cloudflare?",
+    "upload a csv file to cloudflare storge"
+  ]
+}

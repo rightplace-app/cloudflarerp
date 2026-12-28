@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -1058,6 +1058,57 @@
       ]
     },
     {
+      "name": "@rightplace/cloudflare-core.uploadR2File",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "timeoutMs": 300000,
+      "maxParamsBytes": 8388608,
+      "defaultEnabled": true,
+      "description": "Put a file of up to 5 MB into an R2 bucket: text, or base64 for anything else. The content type follows from the name. A file already at that key is refused unless replace is true. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string",
+            "minLength": 1
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where it lies in the bucket, such as 2026/12/harbour.jpg."
+          },
+          "text": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "bucket",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
       "name": "@rightplace/cloudflare-core.uploadLent",
       "category": "content",
       "permission": "cloudflare:write",
@@ -1281,6 +1332,7 @@
     "@rightplace/cloudflare-core.listAccounts",
     "@rightplace/cloudflare-core.setAccount",
     "@rightplace/cloudflare-core.scanCapabilities",
+    "@rightplace/cloudflare-core.uploadR2File",
     "@rightplace/cloudflare-core.apiRequest",
     "@rightplace/cloudflare-core.getUsage",
     "@rightplace/cloudflare-core.listMetrics",

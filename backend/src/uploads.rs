@@ -7,6 +7,10 @@ use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
 const LARGEST: u64 = 100 * 1024 * 1024;
+/// What an agent sends along with its call: RightPlace keeps a call that waits for the person up to 8 MB.
+const LARGEST_WRITTEN: usize = 5 * 1024 * 1024;
+/// Core takes a megabyte at once.
+const PIECE: usize = 768 * 1024;
 
 fn invalid<T>(message: &str) -> Result<T, MethodError> {
     Err(MethodError::invalid(message))
@@ -115,6 +119,74 @@ pub fn upload_prepared(ctx: &Ctx, params: Value) -> R {
     let (artifact, content_type) = (str_param(&params, "artifactId")?, str_param(&params, "contentType")?);
     let path = object_path(ctx, &resource_id, &bucket, &key)?;
     send(ctx, &resource_id, &bucket, &key, &path, &content_type, &json!({ "artifactId": artifact, "byteLength": params["bytes"] }))
+}
+
+/// What a file is by the end of its name; browsers show or save it by that.
+fn type_of(key: &str) -> &'static str {
+    let end = key.rsplit('/').next().and_then(|name| name.rsplit_once('.')).map(|(_, end)| end.to_ascii_lowercase()).unwrap_or_default();
+    match end.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "txt" | "log" => "text/plain; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "mp4" => "video/mp4",
+        "mp3" => "audio/mpeg",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Whether there is a file at this place now.
+pub fn is_there(ctx: &Ctx, resource_id: &str, bucket: &str, key: &str) -> crate::cf::T<bool> {
+    let connection = crate::cf::op(ctx, "cloudServers.connection", json!({ "resourceId": resource_id }))?;
+    let req = crate::cf::Req { query: vec![("prefix".into(), key.into()), ("per_page".into(), "10".into())], at_most: Some(4_000), ..crate::cf::Req::get(format!("accounts/{}/r2/buckets/{}/objects", connection["selectedAccountId"].as_str().unwrap_or_default(), enc(bucket))) };
+    // The shortest name with this beginning comes first.
+    Ok(crate::cf::cf_api(ctx, resource_id, &req)?.unwrap_or(Value::Null).as_array().into_iter().flatten().any(|one| one["key"] == key))
+}
+
+/// Puts a file an agent wrote or read into a bucket: `text`, or `base64` for anything else.
+pub fn upload_r2_file(ctx: &Ctx, params: Value) -> R {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let resource_id = str_param(&params, "resourceId")?;
+    let (bucket, key) = (str_param(&params, "bucket")?, str_param(&params, "key")?);
+    let bytes = match (params["text"].as_str(), params["base64"].as_str()) {
+        (Some(text), None) => text.as_bytes().to_vec(),
+        (None, Some(data)) => STANDARD.decode(data.trim()).map_err(|_| MethodError::invalid("base64 is not valid"))?,
+        _ => return invalid("Give either text or base64"),
+    };
+    if bytes.is_empty() || bytes.len() > LARGEST_WRITTEN {
+        return Err(MethodError::coded("too_large", "This way takes files from 1 byte to 5 MB. The person drops a larger one on the bucket's page."));
+    }
+    let path = object_path(ctx, &resource_id, &bucket, &key)?;
+    if params["replace"] != true && is_there(ctx, &resource_id, &bucket, &key)? {
+        return Err(MethodError::coded("already_there", format!("{key} is in the bucket already. Send replace: true to put this in its place, or take another key.")));
+    }
+    let digest: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    let name = key.rsplit('/').next().unwrap_or("file");
+    let opened = ctx.op("files.beginArtifact", with_identity(&resource_id, json!({ "operationId": format!("r2:{}", rp_applet_guest::uuid_v4()), "fileName": name, "byteLength": bytes.len(), "contentDigest": digest })))?;
+    for (at, piece) in bytes.chunks(PIECE).enumerate() {
+        let sent = ctx.op("files.appendArtifact", json!({ "writeSessionId": opened["writeSessionId"], "offset": at * PIECE, "dataBase64": STANDARD.encode(piece) }));
+        if let Err(error) = sent {
+            let _ = ctx.op("files.abortArtifact", json!({ "writeSessionId": opened["writeSessionId"] }));
+            return Err(error.into());
+        }
+    }
+    let staged = ctx.op("files.commitArtifact", json!({ "writeSessionId": opened["writeSessionId"] }))?;
+    let content_type = params["contentType"].as_str().filter(|text| !text.is_empty()).unwrap_or_else(|| type_of(&key));
+    send(ctx, &resource_id, &bucket, &key, &path, content_type, &json!({ "artifactId": staged["artifactId"], "byteLength": bytes.len() }))
 }
 
 /// Lets go of prepared files that are not sent after all.
@@ -227,5 +299,43 @@ mod tests {
         discard_uploads(&ctx(), json!({ "artifactIds": ["r2:x:1"] })).unwrap();
         assert_eq!(done.borrow()[..], ["release r2:u:1", "send r2:u:0 as accounts/acc/r2/buckets/media/objects/2026/a%20b.png", "release r2:u:0", "release r2:x:1"]);
         assert_eq!(prepare_uploads(&ctx(), json!({ "resourceId": "C1", "upload": "u" })).unwrap(), json!({ "files": [], "refused": [] })); // the picker was closed
+    }
+
+    #[test]
+    fn an_agent_writes_a_file_in_pieces_and_replaces_only_when_told() {
+        let sent: Rc<RefCell<Vec<(String, Value)>>> = Default::default();
+        let log = sent.clone();
+        set_op_handler(move |op, p| {
+            log.borrow_mut().push((op.to_owned(), p.clone()));
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" => json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": [{ "key": "old.txt.bak" }, { "key": "old.txt" }] }).to_string() }),
+                "files.beginArtifact" => json!({ "writeSessionId": "W", "bytesWritten": 0 }),
+                "files.commitArtifact" => json!({ "artifactId": "A" }),
+                "http.requestAuthedArtifact" => json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true }).to_string() }),
+                _ => Value::Null,
+            })
+        });
+        let upload = |params: Value| {
+            sent.borrow_mut().clear();
+            let mut all = json!({ "resourceId": "C1", "bucket": "site" });
+            all.as_object_mut().unwrap().extend(params.as_object().unwrap().clone());
+            upload_r2_file(&ctx(), all).map_err(|error| error.code.unwrap_or_default())
+        };
+        assert_eq!(upload(json!({ "key": "a/hello.html", "text": "hi" })).unwrap(), json!({ "key": "a/hello.html", "bytes": 2 }));
+        let of = |op: &str| sent.borrow().iter().filter(|(name, _)| name == op).map(|(_, p)| p.clone()).collect::<Vec<_>>();
+        assert_eq!((&of("files.appendArtifact")[0]["dataBase64"], &of("files.beginArtifact")[0]["contentDigest"]), (&json!("aGk="), &json!("8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4")));
+        let put = &of("http.requestAuthedArtifact")[0];
+        assert_eq!((&put["path"], &put["headers"]["Content-Type"], &put["artifactId"]), (&json!("accounts/acc/r2/buckets/site/objects/a/hello.html"), &json!("text/html; charset=utf-8"), &json!("A")));
+        // More than one piece: each says where it goes.
+        upload(json!({ "key": "big.bin", "text": "x".repeat(PIECE + 1) })).unwrap();
+        assert_eq!(of("files.appendArtifact").iter().map(|p| p["offset"].as_u64().unwrap()).collect::<Vec<_>>(), [0, PIECE as u64]);
+        assert_eq!(upload(json!({ "key": "old.txt", "text": "new" })).unwrap_err(), "already_there");
+        assert!(of("files.beginArtifact").is_empty());
+        upload(json!({ "key": "old.txt", "base64": "aGk=", "replace": true })).unwrap();
+        for wrong in [json!({ "key": "a" }), json!({ "key": "a", "text": "x", "base64": "aGk=" }), json!({ "key": "a", "base64": "?" }), json!({ "key": "../a", "text": "x" }), json!({ "key": "a", "text": "" })] {
+            assert!(upload(wrong.clone()).is_err(), "{wrong}");
+        }
+        assert_eq!(upload(json!({ "key": "a", "text": "x".repeat(LARGEST_WRITTEN + 1) })).unwrap_err(), "too_large");
     }
 }

@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-tunnels",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "name": "Cloudflare Tunnels",
   "author": "RightPlace Team",
   "icon": "Waypoints",
@@ -317,5 +317,26 @@
     "mount": "mount"
   },
   "widgetPanels": [],
-  "skills": []
+  "skills": [
+    {
+      "id": "open-a-local-app",
+      "title": "Open a local app with a tunnel",
+      "description": "Makes a program on a computer or server reachable under a public address with a Cloudflare Tunnel, and finds out why a tunnel address does not open. Use for \"give localhost a public address\", \"add this address to the tunnel\", \"error 1033\", \"is the tunnel connected?\".",
+      "path": "skills/open-a-local-app.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-tunnels.listTunnels"
+        },
+        {
+          "method": "@rightplace/cloudflare-tunnels.createTunnel"
+        },
+        {
+          "method": "@rightplace/cloudflare-tunnels.getTunnelConfig"
+        },
+        {
+          "method": "@rightplace/cloudflare-tunnels.updateTunnelConfig"
+        }
+      ]
+    }
+  ]
 }

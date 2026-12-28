@@ -1,0 +1,19 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Run a query on the crm database at Cloudflare",
+    "How many users are in our D1 database?",
+    "cloudflare d1 sql select rows",
+    "Which tables does the D1 database have?",
+    "Change the email of this customer in the D1 database",
+    "Which of our Cloudflare databases is the largest?",
+    "Delete the test rows from the orders table in D1",
+    "Which D1 database is read the most?",
+    "Show the last ten sign-ups from the Worker's database",
+    "Add a column to the bookings table on Cloudflare",
+    "somebody typed the wrong price, can you correct it in the d1 table",
+    "Look into the database behind our Worker and tell me what is stored there",
+    "How many rows would that delete before we do it?",
+    "what does our d1 database look like inside"
+  ]
+}

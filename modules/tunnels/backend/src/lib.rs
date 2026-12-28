@@ -71,11 +71,16 @@ fn create_tunnel(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let name = str_param(&params, "name")?;
     let path = acct_path(ctx, &resource_id, "cfd_tunnel")?;
-    let out = cf_api(
+    let mut out = cf_api(
         ctx,
         &resource_id,
         &Req::new("POST", path).body(json!({ "name": name, "config_src": "cloudflare" })),
     )?;
+    // Whoever has these can answer in the tunnel's place. They stay at Cloudflare, where the person copies them.
+    if let Some(fields) = out.as_object_mut() {
+        fields.remove("token");
+        fields.remove("credentials_file");
+    }
     log_activity(ctx, &resource_id, &format!("Created tunnel {name}"));
     Ok(out)
 }

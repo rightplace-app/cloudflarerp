@@ -19,7 +19,7 @@ mod uploads;
 mod usage;
 use dashboards::{delete_dashboard, get_dashboards, list_metrics, save_dashboard};
 use usage::get_usage;
-use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared};
+use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared, upload_r2_file};
 mod cf;
 mod dashboards;
 mod deletion;
@@ -56,6 +56,7 @@ rp_applet_guest::methods! {
     getCapabilities => get_capabilities,
     apiRequest => api_request,
     uploadLent => upload_lent,
+    uploadR2File => upload_r2_file,
     prepareUploads => prepare_uploads,
     uploadPrepared => upload_prepared,
     discardUploads => discard_uploads,

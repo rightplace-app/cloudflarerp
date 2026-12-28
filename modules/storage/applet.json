@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-storage",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "name": "Cloudflare Storage",
   "author": "RightPlace Team",
   "icon": "Database",
@@ -328,8 +328,8 @@
       "category": "content",
       "permission": "cloudflare:write",
       "approval": "ask",
-      "defaultEnabled": false,
-      "description": "Delete up to 100 files from an R2 bucket by their keys. An agent waits for the person's yes.",
+      "defaultEnabled": true,
+      "description": "Delete 1 to 100 files of an R2 bucket by their full keys (listObjects has them). They cannot be brought back. An agent waits for the person's yes, who sees every name.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -926,6 +926,7 @@
     "@rightplace/cloudflare-storage.listBuckets",
     "@rightplace/cloudflare-storage.listBucketFacts",
     "@rightplace/cloudflare-storage.listObjects",
+    "@rightplace/cloudflare-storage.deleteObjects",
     "@rightplace/cloudflare-storage.createBucket",
     "@rightplace/cloudflare-storage.deleteBucket",
     "@rightplace/cloudflare-storage.listBucketAddresses",
@@ -957,5 +958,40 @@
     "mount": "mount"
   },
   "widgetPanels": [],
-  "skills": []
+  "skills": [
+    {
+      "id": "manage-bucket-files",
+      "title": "Manage files in R2 buckets",
+      "description": "Lists, uploads and deletes files in Cloudflare R2 buckets; tells how large a bucket is and whether it is public. Use for \"what is in this bucket\", \"delete the old files from R2\", \"upload this file to our bucket\", \"is the bucket open to everybody?\".",
+      "path": "skills/manage-bucket-files.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-storage.listBuckets"
+        },
+        {
+          "method": "@rightplace/cloudflare-storage.listBucketFacts"
+        },
+        {
+          "method": "@rightplace/cloudflare-storage.listObjects"
+        },
+        {
+          "method": "@rightplace/cloudflare-storage.deleteObjects"
+        }
+      ]
+    },
+    {
+      "id": "ask-a-d1-database",
+      "title": "Ask or change a D1 database",
+      "description": "Answers questions from a Cloudflare D1 database with SQL and changes rows after the person's yes. Use for \"how many users are in the D1 database\", \"run this query on Cloudflare\", \"correct this row\", \"which tables are there?\".",
+      "path": "skills/ask-a-d1-database.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-storage.listD1Databases"
+        },
+        {
+          "method": "@rightplace/cloudflare-storage.queryD1"
+        }
+      ]
+    }
+  ]
 }

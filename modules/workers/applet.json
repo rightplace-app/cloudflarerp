@@ -6,14 +6,14 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-workers",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "name": "Cloudflare Workers",
   "author": "RightPlace Team",
   "icon": "Zap",
   "color": "#f6821f",
   "category": "Infrastructure",
   "description": "Workers scripts (settings + secrets), Pages projects and deployments, Queues.",
-  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for compute: list/inspect Workers scripts + settings, manage Worker secrets (names only readable), list Pages projects + deployments, create/delete Queues. Script deploys are NOT supported in v1 — use wrangler. Account-scoped via the parent Cloudflare resource.",
+  "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for compute: list/inspect Workers scripts + settings, manage Worker secrets (names only readable), list Pages projects + deployments, create/delete Queues. See which version is live and roll back with listWorkerVersions, rollbackWorker and rollbackPages. New code is deployed with wrangler. Account-scoped via the parent Cloudflare resource.",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "workers",
   "subLabel": "Workers",
@@ -207,6 +207,117 @@
       "tags": [
         "safety:read-only",
         "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-workers.listWorkerVersions",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Which version of a Worker is live, since when and by whom, and the 25 newest versions with their number, date and message.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "scriptName": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "scriptName"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-workers.rollbackWorker",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Let an earlier version of a Worker answer all requests again (an id of listWorkerVersions). Its databases, buckets and secrets stay as they are now. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "scriptName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "versionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Why, kept with the deployment."
+          },
+          "evenIfSecretsChanged": {
+            "type": "boolean",
+            "description": "Cloudflare refuses a version whose secrets were changed since. true only when the person knows that."
+          }
+        },
+        "required": [
+          "resourceId",
+          "scriptName",
+          "versionId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-workers.rollbackPages",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Show an earlier deployment of a Pages project to everybody again (an id of listPagesDeployments). An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "deploymentId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "projectName",
+          "deploymentId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
       ]
     },
     {
@@ -527,6 +638,9 @@
     "@rightplace/cloudflare-workers.listWorkers",
     "@rightplace/cloudflare-workers.listWorkerAddresses",
     "@rightplace/cloudflare-workers.listWorkerFacts",
+    "@rightplace/cloudflare-workers.listWorkerVersions",
+    "@rightplace/cloudflare-workers.rollbackWorker",
+    "@rightplace/cloudflare-workers.rollbackPages",
     "@rightplace/cloudflare-workers.getWorker",
     "@rightplace/cloudflare-workers.listWorkerSecrets",
     "@rightplace/cloudflare-workers.putWorkerSecret",
@@ -550,5 +664,29 @@
     "mount": "mount"
   },
   "widgetPanels": [],
-  "skills": []
+  "skills": [
+    {
+      "id": "look-after-workers",
+      "title": "Check a Worker or Pages site and roll it back",
+      "description": "Tells which version of a Cloudflare Worker or Pages site is live, since when, whether it fails and what it is connected to, and goes back to an earlier version. Use for \"roll back the worker\", \"which version is live\", \"undo the last deploy\", \"is the API failing?\".",
+      "path": "skills/look-after-workers.md",
+      "requires": [
+        {
+          "method": "@rightplace/cloudflare-workers.listWorkers"
+        },
+        {
+          "method": "@rightplace/cloudflare-workers.listWorkerVersions"
+        },
+        {
+          "method": "@rightplace/cloudflare-workers.rollbackWorker"
+        },
+        {
+          "method": "@rightplace/cloudflare-workers.listPagesDeployments"
+        },
+        {
+          "method": "@rightplace/cloudflare-workers.rollbackPages"
+        }
+      ]
+    }
+  ]
 }

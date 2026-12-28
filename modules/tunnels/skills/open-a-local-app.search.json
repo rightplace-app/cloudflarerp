@@ -1,0 +1,19 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Make my local app reachable from outside with a Cloudflare tunnel",
+    "Give localhost:3000 a public address",
+    "Why does the tunnel address not open?",
+    "cloudflare tunnel error 1033",
+    "Set up a tunnel for the server in the office",
+    "Let a customer see the site that runs on my laptop",
+    "Is our tunnel connected?",
+    "Add dashboard.example.com to the tunnel",
+    "I want to reach my home server without opening ports",
+    "tunnel returns 502 bad gateway",
+    "Point a subdomain at the program running on this machine",
+    "The tunnel is down, what do I do?",
+    "show the rules of our cloudflare tunnel",
+    "can people outside open the thing I run here on port 8080"
+  ]
+}

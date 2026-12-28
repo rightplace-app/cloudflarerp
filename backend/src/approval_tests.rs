@@ -58,7 +58,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
         // They only read, or read Cloudflare into this Applet's own copy.
         "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "listMetrics", "getDashboards", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
-        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
+        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listWorkerVersions", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
         "createBucket", "createD1Database", "createKvNamespace", "createHyperdriveConfig", "createTunnel", "createQueue",
         // Sends a file another Applet lends for the length of its call: run later, the file is gone.
@@ -95,7 +95,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (32, 59, 1));
+    assert_eq!((asking, free, checks), (35, 60, 1));
 }
 
 #[test]
@@ -130,6 +130,33 @@ fn an_agent_makes_dashboards_freely_and_asks_before_it_takes_a_layout_away() {
     let answer = ask("core.saveDashboard", json!({ "dashboardId": "main", "metrics": ["paths"] }));
     assert_eq!((&answer["answer"], answer["title"].as_str().unwrap().starts_with("Lay the dashboard Overview out anew"), &answer["warning"]), (&json!("ask"), true, &Value::Null));
     assert_eq!(ask("core.deleteDashboard", json!({ "dashboardId": "gone" }))["answer"], "refuse");
+}
+
+#[test]
+fn going_back_to_a_version_says_what_was_and_what_comes() {
+    let version = |number: u64, day: &str, said: &str| json!({ "number": number, "metadata": { "created_on": format!("{day}T10:00:00Z") }, "annotations": { "workers/message": said } });
+    let live = |id: &str| json!({ "deployments": [{ "versions": [{ "version_id": id, "percentage": 100 }] }] });
+    cloudflare(&[("accounts/acc/workers/scripts/api/versions/v1", version(1, "2026-12-01", "First")), ("accounts/acc/workers/scripts/api/versions/v2", version(2, "2026-12-20", "Faster")), ("accounts/acc/workers/scripts/api/deployments", live("v2")),
+        ("accounts/acc/pages/projects/site", json!({ "canonical_deployment": { "id": "p2", "short_id": "p2", "created_on": "2026-12-20T10:00:00Z" } })), ("accounts/acc/pages/projects/site/deployments/p1", json!({ "short_id": "p1", "created_on": "2026-12-01T10:00:00Z", "deployment_trigger": { "metadata": { "commit_message": "Old look\nmore" } } }))]);
+    let answer = ask("workers.rollbackWorker", json!({ "scriptName": "api", "versionId": "v1" }));
+    assert_eq!((&answer["title"], &answer["items"][0], &answer["items"][1]), (&json!("Roll Worker api back in Cloudflare account Acme"), &json!("Now: version 2 of 2026-12-20 10:00, Faster"), &json!("Then: version 1 of 2026-12-01 10:00, First")));
+    assert!(answer["warning"].as_str().unwrap().contains("at once"));
+    assert_eq!(ask("workers.rollbackWorker", json!({ "scriptName": "api", "versionId": "v2" }))["answer"], "refuse");
+    assert_eq!(ask("workers.rollbackWorker", json!({ "scriptName": "api", "versionId": "gone" }))["answer"], "refuse");
+    let answer = ask("workers.rollbackPages", json!({ "projectName": "site", "deploymentId": "p1" }));
+    assert_eq!(answer["items"], json!(["Now: p2 of 2026-12-20 10:00", "Then: p1 of 2026-12-01 10:00, Old look"]));
+}
+
+#[test]
+fn a_file_is_uploaded_with_a_warning_only_where_one_is_lost() {
+    const NEW: &str = "accounts/acc/r2/buckets/site/objects?prefix=new.txt&per_page=10";
+    const OLD: &str = "accounts/acc/r2/buckets/site/objects?prefix=old.txt&per_page=10";
+    cloudflare(&[(NEW, json!([{ "key": "new.txt.bak" }])), (OLD, json!([{ "key": "old.txt" }]))]);
+    let answer = ask("core.uploadR2File", json!({ "bucket": "site", "key": "new.txt", "text": "Hello\nthere" }));
+    assert_eq!((&answer["title"], &answer["warning"], &answer["items"]), (&json!("Upload new.txt to R2 bucket site in Cloudflare account Acme"), &Value::Null, &json!(["Size: 11 bytes", "Begins with:", "Hello", "there"])));
+    assert_eq!(ask("core.uploadR2File", json!({ "bucket": "site", "key": "old.txt", "text": "x" }))["answer"], "refuse");
+    let answer = ask("core.uploadR2File", json!({ "bucket": "site", "key": "old.txt", "base64": "aGk=", "replace": true }));
+    assert_eq!((answer["warning"].as_str().unwrap().contains("replaced"), &answer["items"]), (true, &json!(["Size: 2 bytes"])));
 }
 
 #[test]

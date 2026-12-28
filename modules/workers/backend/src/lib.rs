@@ -10,9 +10,11 @@
 
 mod cf;
 mod facts;
+mod versions;
 
 use cf::{acct_path, cf_api, cf_api_all, enc, log_activity, str_param, Req, R};
 use facts::{list_worker_addresses, list_worker_facts};
+use versions::{list_worker_versions, rollback_pages, rollback_worker};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
@@ -24,6 +26,9 @@ rp_applet_guest::methods! {
     listWorkers => list_workers,
     listWorkerAddresses => list_worker_addresses,
     listWorkerFacts => list_worker_facts,
+    listWorkerVersions => list_worker_versions,
+    rollbackWorker => rollback_worker,
+    rollbackPages => rollback_pages,
     getWorker => get_worker,
     listWorkerSecrets => list_worker_secrets,
     putWorkerSecret => put_worker_secret,

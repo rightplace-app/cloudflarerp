@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 rp-applet-guest = "0.1"
+base64 = "0.22"
+sha2 = "0.10"
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]

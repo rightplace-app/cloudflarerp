@@ -642,6 +642,22 @@ fn storage(verb: &str, call: &Call) -> Q {
             let keys: Vec<String> = call.params["keys"].as_array().into_iter().flatten().map(plain).collect();
             Ok(Ask { action: format!("delete files {bucket}"), label: format!("Delete files from R2 bucket {bucket}"), title: format!("Delete {} from R2 bucket {bucket}", count(keys.len(), "file")), ..deletion("file", String::new(), keys.iter().flat_map(|key| lines(key)).collect(), FOR_GOOD, &Now::Unread) })
         }
+        "uploadR2File" => {
+            let (bucket, key) = (call.text("bucket")?, call.text("key")?);
+            let bytes = call.params["text"].as_str().map_or_else(|| call.params["base64"].as_str().map_or(0, |data| data.trim().trim_end_matches('=').len() * 3 / 4), str::len);
+            // `None`: nobody can tell.
+            let there = crate::uploads::is_there(call.ctx, call.resource_id, bucket, key).ok();
+            if there == Some(true) && call.params["replace"] != true {
+                return refuse(format!("{key} is in the bucket already. Send replace: true to put this in its place, or take another key. Nothing was changed."));
+            }
+            let mut items = vec![format!("Size: {bytes} bytes")];
+            if let Some(text) = call.params["text"].as_str() {
+                items.push("Begins with:".into());
+                items.extend(lines(&text.chars().take(600).collect::<String>()));
+            }
+            let warning = (there != Some(false)).then(|| "A file already at this place is replaced. Its old content is lost.".to_owned());
+            Ok(Ask { action: format!("upload files {bucket}"), label: format!("Upload files to R2 bucket {bucket}"), title: format!("Upload {key} to R2 bucket {bucket}"), items, warning, seen: json!(there), hour: Some("For one hour it may then upload and replace files in this bucket without asking.") })
+        }
         "uploadPrepared" => {
             let (bucket, key) = (call.text("bucket")?, call.text("key")?);
             let title = format!("Upload {key} to R2 bucket {bucket}");
@@ -775,6 +791,48 @@ fn tunnel(verb: &str, call: &Call) -> Q {
 
 // ── Workers ──────────────────────────────────────────────────────────
 
+/// "15, uploaded 2026-12-22, Email through Mailjet"
+fn version_words(version: &Value) -> String {
+    let day = version["metadata"]["created_on"].as_str().unwrap_or_default().chars().take(16).collect::<String>().replace('T', " ");
+    let said = version["annotations"]["workers/message"].as_str().map(|text| format!(", {text}")).unwrap_or_default();
+    format!("version {} of {day}{said}", version["number"])
+}
+
+fn rollback(verb: &str, call: &Call) -> Q {
+    const LIVE_AT_ONCE: &str = "Everybody gets it at once.";
+    if verb == "rollbackPages" {
+        let (project, id) = (call.text("projectName")?, call.id("deploymentId")?);
+        let base = format!("pages/projects/{}", js::encode_uri_component(project));
+        let to = call.read_in_account(&format!("{base}/deployments/{id}"), "deployment")?;
+        let now = call.read_in_account(&base, "Pages project")?;
+        let live = &now.value()["canonical_deployment"];
+        if live["id"] == id {
+            return refuse("This deployment is the live one already. Nothing was changed.");
+        }
+        let words = |one: &Value| format!("{} of {}{}", plain(&one["short_id"]), one["created_on"].as_str().unwrap_or_default().chars().take(16).collect::<String>().replace('T', " "), one["deployment_trigger"]["metadata"]["commit_message"].as_str().filter(|text| !text.is_empty()).map(|text| format!(", {}", text.lines().next().unwrap_or_default())).unwrap_or_default());
+        return Ok(Ask { action: format!("roll back pages {project}"), label: format!("Roll Pages project {project} back"), title: format!("Roll Pages project {project} back"), items: vec![format!("Now: {}", words(live)), format!("Then: {}", words(to.value()))], warning: Some(LIVE_AT_ONCE.into()), seen: live["id"].clone(), hour: None });
+    }
+    let (script, id) = (call.text("scriptName")?, call.id("versionId")?);
+    let base = format!("workers/scripts/{}", js::encode_uri_component(script));
+    let to = call.read_in_account(&format!("{base}/versions/{id}"), "version of this Worker")?;
+    let deployments = call.read_in_account(&format!("{base}/deployments"), "Worker")?;
+    let live = deployments.value()["deployments"][0]["versions"].clone();
+    if live.as_array().is_some_and(|all| all.len() == 1 && all[0]["version_id"] == id) {
+        return refuse("This version is the live one already. Nothing was changed.");
+    }
+    let now = live[0]["version_id"].as_str().filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).and_then(|id| call.read_in_account(&format!("{base}/versions/{id}"), "version").ok());
+    let mut items = vec![];
+    if let Some(now) = &now {
+        items.push(format!("Now: {}", version_words(now.value())));
+    }
+    items.push(format!("Then: {}", version_words(to.value())));
+    items.push("Databases, buckets and secrets stay as they are now.".into());
+    if call.params["evenIfSecretsChanged"] == true {
+        items.push("Also when its secrets were changed since that version.".into());
+    }
+    Ok(Ask { action: format!("roll back worker {script}"), label: format!("Roll Worker {script} back"), title: format!("Roll Worker {script} back"), items, warning: Some(LIVE_AT_ONCE.into()), seen: live, hour: None })
+}
+
 fn worker(verb: &str, call: &Call) -> Q {
     if verb == "deleteQueue" {
         let id = call.id("queueId")?;
@@ -869,7 +927,8 @@ fn question(call: &Call, method: &str) -> Q {
         ("core", "setAccount") => set_account(call),
         ("core", "setDeletionSetting") => set_deletion(call),
         ("core", "saveDashboard" | "deleteDashboard") => dashboard(verb, call),
-        ("core", "uploadPrepared") => storage(verb, call),
+        ("core", "uploadPrepared" | "uploadR2File") => storage(verb, call),
+        ("workers", "rollbackWorker" | "rollbackPages") => rollback(verb, call),
         ("dns", "createDnsRecord") => create_record(call),
         ("dns", "updateDnsRecord") => update_record(call),
         ("dns", "deleteDnsRecord") => delete_record(call),
