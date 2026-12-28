@@ -428,9 +428,10 @@ describe("Storage", () => {
     expect(fileIds()).toEqual(["2026/", "logo.svg"]);
     expect(storageMenu().content.selected).toEqual(["r2:media"]);
     // The page read the bucket's folders: they are there when its row is opened, and lead into it.
-    const asked = page.calls.length;
+    const reads = () => page.names().filter((name) => name !== "listBucketAddresses"); // that one comes a moment later
+    const asked = reads();
     await expand("r2", "d1", "r2:media");
-    expect(page.calls.length).toBe(asked);
+    expect(reads()).toEqual(asked);
     expect(storageMenu().content.items[0].children?.[0].children?.map((row) => [row.id, row.label])).toEqual([["r2:media/2026/", "2026"]]);
     await choose("r2:media/2026/");
     expect(fileIds()).toEqual(["2026/a b.png"]);
@@ -521,14 +522,16 @@ describe("Storage", () => {
       await openFiles();
       await act2("2026/", "contextmenu");
       await pick("Delete");
-      expect(document.querySelector(".comp-cloudflare-confirm-modal")!.textContent).toContain("Delete 2 files, with everything in the folders, from media?");
+      expect(document.querySelector(".comp-cloudflare-confirm-modal")!.textContent).toContain("Delete the folder 2026/ and the 2 files in it from media?");
       expect(page.names()).not.toContain("deleteObjects");
       await confirm();
       expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/", "2026/a b.png"] });
     });
 
-    it("makes a folder that lasts with its first file", async () => {
-      await openFiles({ listObjects: ({ prefix }) => (prefix ? { objects: [], folders: [] } : { objects: [], folders: ["2026/"] }), "@rightplace/cloudflare-core.prepareUploads": () => ({ files: [{ artifactId: "x", name: "a.txt", bytes: 1 }], refused: [] }) });
+    it("makes a folder that lasts with its first file, and goes with its last", async () => {
+      let inside = 0;
+      await openFiles({ listObjects: ({ prefix }) => (prefix ? { objects: inside ? [{ key: "photos/a.txt", size: 1 }] : [], folders: [] } : { objects: [], folders: inside ? ["2026/", "photos/"] : ["2026/"] }),
+        "@rightplace/cloudflare-core.uploadPrepared": () => { inside = 1; return {}; }, deleteObjects: ({ keys }) => { inside = 0; return { deleted: keys, failed: [] }; }, "@rightplace/cloudflare-core.prepareUploads": () => ({ files: [{ artifactId: "x", name: "a.txt", bytes: 1 }], refused: [] }) });
       await page.press("New folder");
       const name = page.container.querySelector<HTMLInputElement>(".comp-file-table__body input, .comp-file-table tbody input, .comp-file-table [data-create] input") ?? [...page.container.querySelectorAll<HTMLInputElement>(".comp-file-table input")].find((input) => input.value === "New Folder")!;
       await page.type(name, "photos");
@@ -539,6 +542,10 @@ describe("Storage", () => {
       expect(uploads().map((u) => u.key)).toEqual(["photos/a.txt"]);
       await page.press("root");
       expect(fileIds()).toEqual(["2026/", "photos/"]);
+      await act2("photos/", "contextmenu");
+      await pick("Delete");
+      await confirm();
+      expect(fileIds()).toEqual(["2026/"]);
     });
 
     const uploads = () => page.calls.filter((c) => c.method === "@rightplace/cloudflare-core.uploadPrepared").map((c) => c.params);

@@ -56,6 +56,13 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
     return [...files.rows, ...more.map((key) => ({ key, name: lastPart(key), folder: true }))];
   }, [files.rows, made, prefix]);
 
+  // Once R2 has one it is R2's: it goes when its last file goes.
+  useEffect(() => {
+    if (!files.ready) return;
+    const there = new Set([...files.rows.map((row) => row.key), ...(files.rows.length ? [prefix] : [])]);
+    setMade((now) => (now.some((key) => there.has(key)) ? now.filter((key) => !there.has(key)) : now));
+  }, [files.ready, files.rows, prefix]);
+
   // The folder read last stays until the next one is there.
   const shown = useRef<{ prefix: string; rows: R2Row[] } | null>(null);
   if (files.ready) shown.current = { prefix, rows };
@@ -85,7 +92,7 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
     if (!keys.length) return setMade((now) => now.filter((key) => !ids.some((id) => key.startsWith(id)))); // only folders made here
     setRemoving({
       title: ids.length === 1 ? `Delete ${lastPart(ids[0])}` : `Delete ${ids.length} items`,
-      message: `Delete ${keys.length === 1 && !inFolders ? keys[0] : `${filesWord(keys.length)}${inFolders ? ", with everything in the folders," : ""}`} from ${bucket}? This cannot be undone.`,
+      message: `Delete ${ids.length === 1 ? (inFolders ? `the folder ${ids[0]} and the ${filesWord(keys.length)} in it` : ids[0]) : `${filesWord(keys.length)}${inFolders ? ", with everything in the folders," : ""}`} from ${bucket}? This cannot be undone.`,
       keys,
     });
   });
@@ -119,7 +126,7 @@ export function R2Files({ ctx, resourceId, call, bucket, folder: prefix, busy, r
   const rowMenu = (node: FileNode, event: ReactMouseEvent) => {
     // A row of the selection stands for all of it.
     const ids = selected.includes(node.id) ? selected : [node.id];
-    if (ids !== selected) setSelected(ids);
+    if (ids !== selected) { setSelected(ids); if (node.id !== details) setDetails(null); }
     const folder = node.type === "folder";
     at(event, [
       ...(ids.length > 1 ? [] : [
