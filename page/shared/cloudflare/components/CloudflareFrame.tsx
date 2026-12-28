@@ -9,7 +9,8 @@ import { Cloud } from "lucide-react";
 import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
 import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
-import { OVERVIEW_ID, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
+import { StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
+import { OVERVIEW_ID, STORAGE_SLUG, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
 
 const SETTINGS_ROUTE = "/settings/cloud-servers";
 
@@ -67,14 +68,22 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     };
   }, [ctx, resourceId, slug]);
 
-  const model = useMemo(() => cloudflareSidebarModel({ activeSlug: slug, connection }), [slug, connection]);
+  const { menu, nav, ready, handover, onAction: onStorageAction } = useStorageMenu(ctx, slug, connection === "assigned");
+  const { place } = nav;
+  const model = useMemo(
+    () => ({ ...cloudflareSidebarModel({ activeSlug: slug, connection, storage: menu, place }), carry: handover }),
+    [slug, connection, menu, place, handover],
+  );
   useSidebarHost({
     ctx,
     model,
     onAction: (action) => {
+      const place = onStorageAction(action);
+      if (place && slug === STORAGE_SLUG) return nav.go(place);
       if (action.type !== "select" || action.id === slug) return;
       const request = cloudflareRowRequest(action.blockId, action.id, resourceId);
-      if (request) void ctx.sdk.workspaces?.openResource?.(request)?.catch((e: unknown) => setError(cfErrorMessage(e)));
+      // The next page starts with the menu as it is here.
+      if (request) void ctx.sdk.workspaces?.openResource?.({ ...request, seed: { storageMenu: handover.storageMenu, place } })?.catch((e: unknown) => setError(cfErrorMessage(e)));
     },
   });
 
@@ -83,12 +92,12 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     openCloudAccounts(ctx).catch((e) => setError(cfErrorMessage(e)));
   }, [ctx]);
 
-  if (connection === "loading") return slug === OVERVIEW_ID ? <CfOverviewSkeleton /> : <CfPageSkeleton />;
+  if (connection === "loading" || !ready) return slug === OVERVIEW_ID ? <CfOverviewSkeleton /> : <CfPageSkeleton />;
   if (connection === "assigned") {
     return (
       <>
         {error && <p role="alert" className="comp-cloudflare-frame__error px-4 py-2 text-destructive">{error}</p>}
-        <Fragment key={assignedKey}>{children}</Fragment>
+        <StorageNavProvider value={nav}><Fragment key={assignedKey}>{children}</Fragment></StorageNavProvider>
       </>
     );
   }

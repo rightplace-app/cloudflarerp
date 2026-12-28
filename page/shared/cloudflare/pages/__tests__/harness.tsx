@@ -3,17 +3,18 @@
 import { act, createElement, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@rightplace/ui";
-import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import type { AppletCtx, SidebarAction, SidebarModel } from "@rightplace/applet-sdk/v2";
 
 export type Answers = Record<string, (params: Record<string, unknown>) => unknown>;
 
-export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: string, answers: Answers, kept: Record<string, string> = {}, resource = "R1") {
+export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: string, answers: Answers, kept: Record<string, string> = {}, resource = "R1", seed: unknown = null) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
   globalThis.CSS ??= { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } as never;
   Element.prototype.scrollIntoView ??= () => {};
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Set<() => void>();
+  const sidebar = { model: null as SidebarModel | null, onAction: new Set<(action: SidebarAction) => void>(), opened: [] as Array<{ resourceId: string; tabPath?: string; seed?: unknown }> };
   const methods = new Proxy({}, {
     get: (_, name: string) => async (params: Record<string, unknown>) => {
       const method = name.replace(`@rightplace/${slug}.`, "");
@@ -32,6 +33,13 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
     methods,
     sdk: {
       resource: { getConfig: async () => { throw new Error("does not own resource_type 'cloudflare'"); } },
+      cloudServers: { connection: async () => ({ id: "acc", revision: 1, selectedAccountId: "a1" }) },
+      workspaces: {
+        takeSeed: async () => seed,
+        setSidebar: async (model: SidebarModel | null) => { sidebar.model = model; return true; },
+        onSidebarAction: (heard: (action: SidebarAction) => void) => { sidebar.onAction.add(heard); return () => sidebar.onAction.delete(heard); },
+        openResource: async (request: { resourceId: string }) => { sidebar.opened.push(request); },
+      },
       appletState: {
         // As in Core: `resourceId` is not part of what identifies a value.
         get: async ({ scopeKey }: { scopeKey: string }) => { if (kept[scopeKey] === "unreadable") throw new Error("no database"); return kept[scopeKey] ?? null; },
@@ -51,6 +59,13 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
   const byText = (scope: ParentNode, text: string) =>
     [...scope.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
   const page = {
+    /** What the left sidebar shows, and what the page asked RightPlace to open. */
+    sidebar,
+    /** The user does something in the left sidebar. */
+    menu: async (action: SidebarAction) => {
+      await act(async () => sidebar.onAction.forEach((heard) => heard(action)));
+      await settle(80); // the menu is sent 50 ms after its last change
+    },
     calls,
     kept,
     settle,

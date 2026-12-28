@@ -5,6 +5,9 @@ import StoragePage from "../StoragePage.js";
 import TunnelsPage from "../TunnelsPage.js";
 import WorkersPage from "../WorkersPage.js";
 import { openPage, type Answers } from "./harness.js";
+import type { AppletCtx, SidebarItem } from "@rightplace/applet-sdk/v2";
+import { CloudflareFrame } from "../../components/CloudflareFrame.js";
+import { STORAGE_BLOCK } from "../../lib/cloudflare-host-sidebar.js";
 
 // The D1 editor is another package; only that it opens on the chosen database is checked here.
 vi.mock("@rightplace/db-table", () => ({
@@ -16,6 +19,10 @@ let page: Awaited<ReturnType<typeof openPage>>;
 afterEach(() => page.close());
 const confirm = () => page.press("Delete", document.querySelector(".comp-cloudflare-confirm-modal")!);
 const inputs = () => [...page.drawer()!.querySelectorAll<HTMLInputElement>("input, textarea")];
+
+/** The Storage page as it is mounted: its lists are chosen in the left sidebar. */
+const Storage = ({ ctx }: { ctx: AppletCtx }) => <CloudflareFrame ctx={ctx} slug="cloudflare-storage"><StoragePage ctx={ctx} /></CloudflareFrame>;
+const choose = (id: string) => page.menu({ type: "select", blockId: STORAGE_BLOCK, id, ids: [id], modified: false });
 
 /** Name-only creation: the button, the form, and the call it makes. */
 async function create(button: string, name: string) {
@@ -258,7 +265,7 @@ describe("Storage", () => {
     listHyperdriveConfigs: () => [{ id: "h1", name: "pg", origin: { host: "db.example.com", password: "do-not-show" } }],
     deleteHyperdriveConfig: () => ({}),
   };
-  const open = async () => (page = await openPage(StoragePage, "cloudflare-storage", answers));
+  const open = async () => (page = await openPage(Storage, "cloudflare-storage", answers));
 
   it("creates and deletes in each section with the calls it made before", async () => {
     await open();
@@ -267,19 +274,19 @@ describe("Storage", () => {
     await page.press("Delete", page.row("media"));
     await confirm();
     expect(page.last("deleteBucket")).toEqual({ name: "media" });
-    await page.press("D1");
+    await choose("d1");
     await create("New database", "crm");
     expect(page.last("createD1Database")).toEqual({ name: "crm" });
     await page.press("Delete", page.row("d1"));
     await confirm();
     expect(page.last("deleteD1Database")).toEqual({ databaseId: "d1" });
-    await page.press("KV");
+    await choose("kv");
     await create("New namespace", "cache");
     expect(page.last("createKvNamespace")).toEqual({ title: "cache" });
     await page.press("Delete", page.row("n1"));
     await confirm();
     expect(page.last("deleteKvNamespace")).toEqual({ namespaceId: "n1" });
-    await page.press("Hyperdrive");
+    await choose("hyperdrive");
     await page.press("Open", page.row("h1"));
     expect(page.drawer()!.textContent).toContain("db.example.com");
     expect(page.container.textContent).not.toContain("do-not-show");
@@ -290,7 +297,7 @@ describe("Storage", () => {
 
   it("opens the table editor of a D1 database and comes back", async () => {
     await open();
-    await page.press("D1");
+    await choose("d1");
     await page.press("Tables", page.row("d1"));
     expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
     await page.press("Databases");
@@ -299,7 +306,7 @@ describe("Storage", () => {
 
   it("reads, saves and deletes KV values, and saves none it has not read", async () => {
     await open();
-    await page.press("KV");
+    await choose("kv");
     await page.press("Keys", page.row("n1"));
     expect(page.last("listKvKeys")).toEqual({ namespaceId: "n1" });
     await page.press("Open", page.row("a"));
@@ -320,13 +327,13 @@ describe("Storage", () => {
   it("a delete begun in one namespace does not touch the one opened after it", async () => {
     let finish!: () => void;
     const slow = new Promise<void>((resolve) => { finish = resolve; });
-    page = await openPage(StoragePage, "cloudflare-storage", {
+    page = await openPage(Storage, "cloudflare-storage", {
       ...answers,
       listKvNamespaces: () => [{ id: "n1", title: "flags" }, { id: "n2", title: "cache" }],
       listKvKeys: ({ namespaceId }) => ({ keys: [{ name: "a" }, { name: namespaceId === "n1" ? "one" : "two" }] }),
       deleteKvKey: () => slow.then(() => ({})),
     });
-    await page.press("KV");
+    await choose("kv");
     await page.press("Keys", page.row("n1"));
     await page.press("Open", page.row("a"));
     await page.press("Delete", page.row("a"));
@@ -342,5 +349,76 @@ describe("Storage", () => {
     expect(inputs()[0].value).toBe("typed in the second");
     await page.click(page.row("two").querySelector("td"));
     expect(inputs()[0].value).toBe("typed in the second");
+  });
+
+  const storageMenu = () => {
+    const section = page.sidebar.model!.body.find((block) => block.type === "section")!;
+    return (section as { label: string; content: { selected?: string[]; expanded?: string[]; items: SidebarItem[] } });
+  };
+  const expand = (...expanded: string[]) => page.menu({ type: "expand", blockId: STORAGE_BLOCK, expanded });
+
+  it("is a Storage group of four menus in the sidebar, each with its whole list", async () => {
+    await open();
+    await page.settle(80);
+    expect(storageMenu().label).toBe("Storage");
+    expect(storageMenu().content.items.map((row) => [row.label, row.kind ?? "leaf"])).toEqual([["R2", "group"], ["D1", "group"], ["KV", "leaf"], ["Hyperdrive", "group"]]);
+    expect(storageMenu().content.selected).toEqual(["r2"]);
+    await choose("d1");
+    expect(page.rowIds()).toEqual(["d1"]);
+    expect(storageMenu().content.selected).toEqual(["d1"]);
+    expect(page.sidebar.opened).toEqual([]); // the same page, no other tab
+  });
+
+  it("opens a bucket in the drawer and a database's tables from the sidebar", async () => {
+    await open();
+    await page.settle(80);
+    await expand("r2", "d1");
+    expect(storageMenu().content.items.map((row) => row.children?.map((child) => child.label))).toEqual([["media"], ["shop"], undefined, undefined]);
+    await choose("r2:media");
+    expect(page.title()).toBe("media");
+    expect(storageMenu().content.selected).toEqual(["r2:media"]);
+    await choose("d1:d1");
+    expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
+    expect(storageMenu().content.selected).toEqual(["d1:d1"]);
+    await choose("r2"); // the parent: the whole list, no drawer
+    expect(page.rowIds()).toEqual(["media"]);
+    expect(page.drawer()).toBeNull();
+  });
+
+  it("follows the drawer, shows a list that could not be read, and asks before unsaved text is left", async () => {
+    page = await openPage(Storage, "cloudflare-storage", { ...answers, listBuckets: () => [{ name: "media" }, { name: "logs" }], listHyperdriveConfigs: () => { throw new Error("Authentication error"); } });
+    await expand("r2", "hyperdrive");
+    await page.press("Open", page.row("logs"));
+    await page.settle(80);
+    expect(storageMenu().content.selected).toEqual(["r2:logs"]);
+    expect(storageMenu().content.items[3].children?.map((child) => child.label)).toEqual(["Could not be read"]);
+    await page.press("New bucket");
+    await page.type(inputs()[0], "half");
+    await choose("d1");
+    expect(document.body.textContent).toContain("changes that are not saved");
+    await page.press("Discard");
+    expect(page.rowIds()).toEqual(["d1"]);
+  });
+
+  it("starts where another page's menu sent it", async () => {
+    const sent = { storageMenu: { expanded: ["d1", "nonsense"], children: { d1: [{ id: "d1", label: "shop" }] } }, place: { section: "d1", item: "d1", label: "shop" } };
+    page = await openPage(Storage, "cloudflare-storage", answers, {}, "R1", sent);
+    await page.settle(80);
+    expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
+    expect(storageMenu().content.expanded).toEqual(["d1"]);
+    expect(page.sidebar.model!.carry).toMatchObject({ place: sent.place });
+  });
+
+  it("is in the menu of the other modules too, and opens Storage at the chosen place", async () => {
+    const Dns = ({ ctx }: { ctx: AppletCtx }) => <CloudflareFrame ctx={ctx} slug="cloudflare-dns"><p>zones</p></CloudflareFrame>;
+    page = await openPage(Dns, "cloudflare-dns", { "@rightplace/cloudflare-storage.listBuckets": answers.listBuckets });
+    await expand("r2");
+    expect(storageMenu().content.items[0].children?.map((child) => child.label)).toEqual(["media"]);
+    expect(storageMenu().content.selected).toEqual([]);
+    await choose("r2:media");
+    expect(page.sidebar.opened).toEqual([{
+      resourceId: "R1", tabPath: "/tab/applet/@rightplace/cloudflare-storage/R1",
+      seed: { storageMenu: { expanded: ["r2"], children: { r2: [{ id: "media", label: "media" }] } }, place: { section: "r2", item: "media", label: "media" } },
+    }]);
   });
 });

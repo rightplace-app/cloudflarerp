@@ -42,6 +42,10 @@ export interface CfRecordsViewProps<T> {
   /** Takes the last action's error off the page: the next one starts. */
   clearError: () => void;
   onRefresh: () => void;
+  /** An item somebody asked for from outside (null: none, the whole list). A new `asked` asks again. */
+  request?: { id: string | null; asked: number };
+  /** The item in the drawer changed. */
+  onShown?: (item: { id: string; label: string } | null) => void;
   /** Another list this row leads to (a zone's records). */
   child?: { label: string; open: (row: T) => void };
   /** Asked first, then run; the list is read again by the caller. */
@@ -66,7 +70,7 @@ export function CfRecordsView<T>(props: CfRecordsViewProps<T>) {
 
 function RecordsTable<T>({
   ctx, bem, rpType, resourceId, storageKey, viewLabel, icon, list, rowKey, rowLabel, columns, emptyText,
-  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail,
+  busy, runAction, draft, clearError, onRefresh, child, remove, add, renderDetail, request, onShown,
 }: CfRecordsViewProps<T>) {
   const { rows } = list;
   const idOf = useCallback((row: T) => String(row[rowKey]), [rowKey]);
@@ -86,11 +90,21 @@ function RecordsTable<T>({
   );
   // The item that was open last time, once.
   const seeded = useRef(false);
+  const answered = useRef(0);
   useEffect(() => {
     if (!hydrated || seeded.current) return;
     seeded.current = true;
-    if (table.initial.focusedId) setTargetState({ id: table.initial.focusedId });
+    if (table.initial.focusedId && !answered.current) setTargetState({ id: table.initial.focusedId });
   }, [hydrated, table.initial]);
+  // What was asked for goes before the item of last time.
+  const asked = request?.asked ?? 0;
+  const wantedId = request?.id ?? null;
+  useEffect(() => {
+    if (!hydrated || asked === answered.current) return;
+    answered.current = asked;
+    setTarget(wantedId === null ? null : { id: wantedId });
+    if (wantedId !== null) setLocate((last) => ({ key: wantedId, nonce: (last?.nonce ?? 0) + 1 }));
+  }, [hydrated, asked, wantedId, setTarget]);
 
   const shownTarget = useRef(target);
   shownTarget.current = target;
@@ -216,6 +230,13 @@ function RecordsTable<T>({
   const shown = found ?? (targetId !== null && draft.isHeld() && lastShown.current && idOf(lastShown.current) === targetId ? lastShown.current : undefined);
   lastShown.current = shown;
   const close = () => draft.guard(() => setTarget(null));
+  // Told once the table has settled on a drawer, not while it is still finding out.
+  const shownId = shown ? idOf(shown) : null;
+  const shownLabel = shown ? rowLabel(shown) : "";
+  const settled = hydrated && list.ready && (targetId === null || shownId !== null);
+  useEffect(() => {
+    if (settled) onShown?.(shownId === null ? null : { id: shownId, label: shownLabel });
+  }, [settled, shownId, shownLabel, onShown]);
   const adding = target === "add" ? add : undefined;
 
   const mounted = useRef(false);

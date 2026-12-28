@@ -1,8 +1,8 @@
-// Four sections behind tabs: R2 | D1 | KV | Hyperdrive.
+// Four lists: R2, D1, KV and Hyperdrive. The left sidebar chooses the list, or one item of it.
 // D1 opens the full db-table editor (table browser + SQL console) via the
 // shared SQLite-over-runSql adapter; KV opens a namespace's keys.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Textarea } from "@rightplace/ui";
 import { DbTable, createSqliteRunnerAdapter } from "@rightplace/db-table";
@@ -11,12 +11,14 @@ import { Archive, Database, Key, ListTree, Table2, Zap } from "lucide-react";
 import { CfLinesSkeleton } from "../../cloudflare/components/CfSkeleton.js";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfChangedElsewhere, CfDetails, CfFacts, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
-import { CfCrumb, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfCrumb, CfPageBar } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { DASH, dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
-import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
+import { useCfDetail, useCfList, type CfList } from "../../cloudflare/components/useCfData.js";
 import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
 import { useDraft, useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
+import { useStorageNav } from "../../cloudflare/components/useStorageMenu.js";
+import { STORAGE_SECTIONS, type StorageSection } from "../../cloudflare/lib/cloudflare-host-sidebar.js";
 import { cfErrorMessage } from "../../cloudflare/lib/formatError.js";
 import type {
   CfCapabilityArea,
@@ -30,13 +32,13 @@ import type {
 const ST = "@rightplace/cloudflare-storage";
 const BEM = "comp-cloudflare-storage";
 
-type Section = "r2" | "d1" | "kv" | "hyperdrive";
-const SECTIONS: Array<{ id: Section; label: string; area: CfCapabilityArea }> = [
-  { id: "r2", label: "R2", area: "r2" },
-  { id: "d1", label: "D1", area: "d1" },
-  { id: "kv", label: "KV", area: "kv" },
-  { id: "hyperdrive", label: "Hyperdrive", area: "hyperdrive" },
-];
+/** The heading of each list, and its name where the token has no access. */
+const SECTIONS: Record<StorageSection, { title: string; label: string; area: CfCapabilityArea }> = {
+  r2: { title: "R2 buckets", label: "R2", area: "r2" },
+  d1: { title: "D1 databases", label: "D1", area: "d1" },
+  kv: { title: "KV namespaces", label: "KV", area: "kv" },
+  hyperdrive: { title: "Hyperdrive configs", label: "Hyperdrive", area: "hyperdrive" },
+};
 
 const sizeLabel = (bytes?: number) => (bytes ? `${Math.round(bytes / 1024)} KB` : "");
 const originHost = (c: CfHyperdriveConfig) => String((c.origin as { host?: string } | undefined)?.host ?? "");
@@ -83,9 +85,15 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const { resourceId, call } = useCfMethods(ctx);
   const { busy, error, setError, runAction } = useAsyncAction();
   const { draft, discardModal } = useDraftGuard();
-  const [section, setSection] = useState<Section>("r2");
-  const [d1Db, setD1Db] = useState<CfD1Database | null>(null);
-  const [kvNs, setKvNs] = useState<CfKvNamespace | null>(null);
+  const { place, asked, go: goTo, follow, publish, setGuard } = useStorageNav();
+  const { section, item, label: itemLabel = item ?? "" } = place;
+  // A database and a namespace open as pages of their own; a bucket and a config in the drawer.
+  const d1Db = useMemo(() => (section === "d1" && item !== undefined ? { uuid: item, name: itemLabel } : null), [section, item, itemLabel]);
+  const kvNs = useMemo(() => (section === "kv" && item !== undefined ? { id: item, title: itemLabel } : null), [section, item, itemLabel]);
+  // What was asked for, not what the drawer shows since.
+  const wanted = useRef({ id: null as string | null, asked: 0 });
+  if (wanted.current.asked !== asked) wanted.current = { id: item ?? null, asked };
+  const request = wanted.current;
 
   const load = useMemo(
     () => ({
@@ -106,6 +114,12 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const namespaces = useCfList(ctx, load.kv, !kvNs);
   const configs = useCfList(ctx, load.hyperdrive);
   const keys = useCfList(ctx, loadKeys);
+
+  const source = { r2: buckets, d1: databases, kv: namespaces, hyperdrive: configs }[section] as CfList<unknown>;
+  useEffect(() => {
+    const read = STORAGE_SECTIONS.find((s) => s.id === section)?.children?.read;
+    if (read && source.ready && !source.loading && !source.error) publish(section, source.rows.map((row) => read(row as Record<string, unknown>)));
+  }, [section, source.ready, source.loading, source.error, source.rows, publish]);
 
   // D1 editor adapter — SQLite-over-runSql via the queryD1 method.
   const d1Adapter = useMemo<DbAdapter | null>(() => {
@@ -157,21 +171,22 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
     ),
   });
 
-  const { area, label: areaLabel } = SECTIONS.find((s) => s.id === section)!;
+  const { area, label: areaLabel, title } = SECTIONS[section];
   const listed = kvNs ? keys : { r2: buckets, d1: databases, kv: namespaces, hyperdrive: configs }[section];
   const clearError = () => setError(null);
   const shared = { ctx, resourceId, busy, runAction, draft, clearError };
-  const go = (move: () => void) => draft.guard(() => { clearError(); move(); });
+  // The sidebar leaves a place the same way: unsaved changes are asked about first.
+  useEffect(() => setGuard((next) => draft.guard(() => { setError(null); next(); })), [setGuard, draft, setError]);
 
   return (
     <div className={`${BEM} flex h-full flex-col overflow-hidden bg-background`}>
       <CfPageBar bem={BEM}>
         {d1Db ? (
-          <CfCrumb bem={BEM} back="Databases" title={d1Db.name} onBack={() => go(() => setD1Db(null))} />
+          <CfCrumb bem={BEM} back="Databases" title={d1Db.name} onBack={() => goTo({ section: "d1" })} />
         ) : kvNs ? (
-          <CfCrumb bem={BEM} back="Namespaces" title={kvNs.title} onBack={() => go(() => setKvNs(null))} />
+          <CfCrumb bem={BEM} back="Namespaces" title={kvNs.title} onBack={() => goTo({ section: "kv" })} />
         ) : (
-          <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
+          <span className="font-medium">{title}</span>
         )}
       </CfPageBar>
 
@@ -183,6 +198,8 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               bem={`${BEM}__buckets`}
               rpType="cloudflare.bucket"
               storageKey="table:buckets"
+              request={request}
+              onShown={follow}
               viewLabel="All buckets"
               icon={Archive}
               list={buckets}
@@ -217,13 +234,13 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               columns={D1_COLUMNS}
               emptyText="No D1 databases."
               onRefresh={() => void databases.reload()}
-              child={{ label: "Tables", open: (d) => go(() => setD1Db(d)) }}
+              child={{ label: "Tables", open: (d) => goTo({ section: "d1", item: d.uuid, label: d.name }) }}
               add={creation("New database", "New D1 database", "Name", "my-database", "createD1Database", "name", databases.reload)}
               remove={(d) => removal(`D1 database ${d.name}`, "deleteD1Database", { databaseId: d.uuid }, databases.reload)}
               renderDetail={(d, { askRemove }) => (
                 <CfDetails>
                   <CfSection>
-                    <Button size="sm" className={`${BEM}__open-tables gap-1.5`} onClick={() => go(() => setD1Db(d))}>
+                    <Button size="sm" className={`${BEM}__open-tables gap-1.5`} onClick={() => goTo({ section: "d1", item: d.uuid, label: d.name })}>
                       <Table2 size={14} /> Tables and SQL
                     </Button>
                   </CfSection>
@@ -263,13 +280,13 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               columns={NAMESPACE_COLUMNS}
               emptyText="No KV namespaces."
               onRefresh={() => void namespaces.reload()}
-              child={{ label: "Keys", open: (n) => go(() => setKvNs(n)) }}
+              child={{ label: "Keys", open: (n) => goTo({ section: "kv", item: n.id, label: n.title }) }}
               add={creation("New namespace", "New KV namespace", "Title", "my-namespace", "createKvNamespace", "title", namespaces.reload)}
               remove={(n) => removal(`KV namespace ${n.title}`, "deleteKvNamespace", { namespaceId: n.id }, namespaces.reload)}
               renderDetail={(n, { askRemove }) => (
                 <CfDetails>
                   <CfSection>
-                    <Button size="sm" className={`${BEM}__open-keys gap-1.5`} onClick={() => go(() => setKvNs(n))}>
+                    <Button size="sm" className={`${BEM}__open-keys gap-1.5`} onClick={() => goTo({ section: "kv", item: n.id, label: n.title })}>
                       <ListTree size={14} /> Keys
                     </Button>
                   </CfSection>
@@ -308,6 +325,8 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               bem={`${BEM}__hyperdrive`}
               rpType="cloudflare.hyperdrive-config"
               storageKey="table:hyperdrive"
+              request={request}
+              onShown={follow}
               viewLabel="All configs"
               icon={Zap}
               list={configs}
