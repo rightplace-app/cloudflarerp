@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/cloudflare-core",
-  "current": "0.6.4",
+  "current": "0.7.0",
   "packageId": "rightplace.cloudflare-core",
   "schema": 1,
   "versions": {
@@ -211,6 +211,19 @@
       "sha256": "73825cc0e1a78885252ade4e50d6a79de859f9f767ccd06f5ebfdfef563a234a",
       "signed": true,
       "size": 1211786
+    },
+    "0.7.0": {
+      "commit": "84c810290002f7c82b32276096ebfdc37cb3cb39",
+      "crateSet": "1.93.0-2",
+      "file": "0.7.0/rightplace.cloudflare-core-0.7.0.rpbundle.zip",
+      "kit": {
+        "digest": "f763e3f95561c998073f941acf210c3b982370494f3a76ca77d564249e3ac15c",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.20",
+      "sha256": "9937340723258db2500ca1386be7e4f596076dc9042780dcabc536bcc27fa296",
+      "signed": true,
+      "size": 1230812
     }
   }
 }
