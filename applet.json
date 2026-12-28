@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -63,6 +63,23 @@
     {
       "id": "content",
       "label": "Content"
+    }
+  ],
+  "tabs": [
+    {
+      "id": "content",
+      "label": "Overview"
+    },
+    {
+      "id": "agent"
+    },
+    {
+      "id": "settings"
+    },
+    {
+      "id": "deletion",
+      "label": "Deletion",
+      "mountApplet": true
     }
   ],
   "methods": [
@@ -396,6 +413,83 @@
       ]
     },
     {
+      "name": "@rightplace/cloudflare-core.getDeletionSetting",
+      "category": "connection",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Whether whole R2 buckets, D1 databases, KV namespaces and Hyperdrive configs may be deleted through this Applet. Off unless the person turned it on.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.setDeletionSetting",
+      "category": "connection",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Allow or stop deleting whole buckets and databases through this Applet. Allowing it waits for the person's yes when an agent asks: ask for it only when the person wants something deleted.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "allowed"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
       "name": "@rightplace/cloudflare-core.apiRequest",
       "category": "content",
       "permission": "cloudflare:write",
@@ -673,7 +767,9 @@
     "@rightplace/cloudflare-core.listAccounts",
     "@rightplace/cloudflare-core.setAccount",
     "@rightplace/cloudflare-core.scanCapabilities",
-    "@rightplace/cloudflare-core.apiRequest"
+    "@rightplace/cloudflare-core.apiRequest",
+    "@rightplace/cloudflare-core.getDeletionSetting",
+    "@rightplace/cloudflare-core.setDeletionSetting"
   ],
   "skills": [
     {

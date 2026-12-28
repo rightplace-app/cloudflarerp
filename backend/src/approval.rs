@@ -286,6 +286,18 @@ fn pick(params: &Value, keys: &[&str]) -> Map<String, Value> {
     keys.iter().filter(|key| !params[**key].is_null()).map(|key| ((*key).to_owned(), params[*key].clone())).collect()
 }
 
+/// A question about deleting a whole bucket or database: only where the person allowed that, and only
+/// for a call that gives the name of what it deletes.
+fn whole(call: &Call, kind: &str, name: String, given: &str, items: Vec<String>, warning: &str, now: &Now) -> Q {
+    if !crate::deletion::allowed(call.ctx, call.resource_id) {
+        return refuse(crate::deletion::OFF);
+    }
+    if !now.unread() && name != given {
+        return refuse(format!("The {kind} is called {name}, not {given}. Nothing was deleted."));
+    }
+    Ok(deletion(kind, name, items, warning, now))
+}
+
 /// A question about deleting one thing. A lasting yes, which only another Applet can get here,
 /// is for this kind of thing.
 fn deletion(kind: &str, name: String, items: Vec<String>, warning: &str, now: &Now) -> Ask {
@@ -623,7 +635,7 @@ fn storage(verb: &str, call: &Call) -> Q {
         "deleteBucket" => {
             let name = call.text("name")?;
             let now = call.read_in_account(&format!("r2/buckets/{}", js::encode_uri_component(name)), "R2 bucket")?;
-            Ok(deletion("R2 bucket", name.to_owned(), vec![], FOR_GOOD, &now))
+            whole(call, "R2 bucket", name.to_owned(), name, vec![], FOR_GOOD, &now)
         }
         "deleteObjects" => {
             let bucket = call.text("bucket")?;
@@ -642,7 +654,7 @@ fn storage(verb: &str, call: &Call) -> Q {
             let items = now.value()["file_size"].as_i64().map(|bytes| format!("Size: {} KB", bytes / 1024)).into_iter().collect();
             // Its size changes with every write; the yes is for this database.
             let seen = Now::Is(now.value()["name"].clone());
-            Ok(deletion("D1 database", now.name("name", id), items, "All its tables and rows are lost. This cannot be undone.", &seen))
+            whole(call, "D1 database", now.name("name", id), call.text("name")?, items, "All its tables and rows are lost. This cannot be undone.", &seen)
         }
         "queryD1" => {
             let sql = call.text("sql")?;
@@ -669,7 +681,7 @@ fn storage(verb: &str, call: &Call) -> Q {
         "deleteKvNamespace" => {
             let id = call.id("namespaceId")?;
             let now = call.read_in_account(&format!("storage/kv/namespaces/{id}"), "KV namespace")?;
-            Ok(deletion("KV namespace", now.name("title", id), vec![], "All its keys are lost. This cannot be undone.", &now))
+            whole(call, "KV namespace", now.name("title", id), call.text("name")?, vec![], "All its keys are lost. This cannot be undone.", &now)
         }
         "putKvValue" | "deleteKvKey" => kv_key(verb, call),
         "updateHyperdriveConfig" => {
@@ -687,7 +699,7 @@ fn storage(verb: &str, call: &Call) -> Q {
             let id = call.id("configId")?;
             let now = call.read_in_account(&format!("hyperdrive/configs/{id}"), "Hyperdrive config")?;
             let host = now.value()["origin"]["host"].as_str().map(|host| format!("Database host: {host}"));
-            Ok(deletion("Hyperdrive config", now.name("name", id), host.into_iter().collect(), "Workers that use it lose their database.", &now))
+            whole(call, "Hyperdrive config", now.name("name", id), call.text("name")?, host.into_iter().collect(), "Workers that use it lose their database.", &now)
         }
     }
 }
@@ -799,6 +811,9 @@ fn api_request(call: &Call) -> Q {
         return refuse(crate::ODD_PATH);
     }
     let path = if call.params["accountScoped"] == true { format!("accounts/{}/{path}", call.account()?) } else { path.to_owned() };
+    if method == "DELETE" && crate::deletion::whole_thing(&path) {
+        return refuse(crate::deletion::BY_ITS_METHOD);
+    }
     let mut items = lines(&format!("{method} {path}"));
     if let Some(query) = call.params["query"].as_object().filter(|query| !query.is_empty()) {
         items.extend(lines(&format!("Query: {}", without_secrets(&Value::Object(query.clone())))));
@@ -808,6 +823,17 @@ fn api_request(call: &Call) -> Q {
         items.extend(lines(&serde_json::to_string_pretty(&without_secrets(&call.params["body"])).unwrap_or_default()));
     }
     Ok(Ask { action: "api".into(), label: "Send any request to Cloudflare, also one that deletes".into(), title: format!("Cloudflare API: {method} {path}"), items, warning: Some("This can change or delete anything the connection may reach. Approve it only if you know what it does.".into()), seen: Value::Null, hour: None })
+}
+
+fn set_deletion(call: &Call) -> Q {
+    if call.params["allowed"] != true || crate::deletion::allowed(call.ctx, call.resource_id) {
+        return Err(No::Run);
+    }
+    Ok(Ask {
+        action: "allow deletion".into(), label: "Allow deleting buckets and databases".into(), title: "Allow deleting buckets and databases".into(),
+        items: vec!["R2 buckets, D1 databases, KV namespaces and Hyperdrive configs.".into(), "Each deletion still asks for the name.".into()],
+        warning: Some("What is deleted then cannot be brought back.".into()), seen: Value::Null, hour: None,
+    })
 }
 
 fn set_account(call: &Call) -> Q {
@@ -829,6 +855,7 @@ fn question(call: &Call, method: &str) -> Q {
     match (applet.trim_start_matches("@rightplace/cloudflare-"), verb) {
         ("core", "apiRequest") => api_request(call),
         ("core", "setAccount") => set_account(call),
+        ("core", "setDeletionSetting") => set_deletion(call),
         ("core", "uploadPrepared") => storage(verb, call),
         ("dns", "createDnsRecord") => create_record(call),
         ("dns", "updateDnsRecord") => update_record(call),

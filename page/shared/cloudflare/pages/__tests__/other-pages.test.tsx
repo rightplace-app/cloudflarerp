@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import Deletion from "../../../../components/DeletionSettings.js";
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import SecurityPage from "../SecurityPage.js";
@@ -18,7 +19,15 @@ vi.mock("@rightplace/db-table", () => ({
 
 let page: Awaited<ReturnType<typeof openPage>>;
 afterEach(() => page.close());
-const confirm = () => page.press("Delete", document.querySelector(".comp-cloudflare-confirm-modal")!);
+const modal = () => document.querySelector(".comp-cloudflare-confirm-modal")!;
+const confirm = () => page.press("Delete", modal());
+/** For a whole bucket or database: the button waits for its name. */
+const confirmByName = async (name: string) => {
+  await page.type(modal().querySelector("input"), name.slice(1));
+  await expect(confirm()).rejects.toThrow("disabled");
+  await page.type(modal().querySelector("input"), name);
+  await confirm();
+};
 /** The file table draws only the rows that fit its height, which jsdom does not know. */
 beforeAll(() => { for (const side of ["offsetHeight", "offsetWidth"]) Object.defineProperty(HTMLElement.prototype, side, { configurable: true, get: () => 800 }); });
 const fileIds = () => [...page.container.querySelectorAll<HTMLElement>(".comp-file-table [data-rp-id]")].map((row) => row.dataset.rpId);
@@ -304,6 +313,7 @@ describe("Storage", () => {
     deleteKvKey: () => ({}),
     listHyperdriveConfigs: () => [{ id: "h1", name: "pg", origin: { host: "db.example.com", password: "do-not-show" } }],
     deleteHyperdriveConfig: () => ({}),
+    "@rightplace/cloudflare-core.getDeletionSetting": () => ({ allowed: true }),
   };
   const open = async () => (page = await openPage(Storage, "cloudflare-storage", answers));
 
@@ -322,27 +332,37 @@ describe("Storage", () => {
     await create("New bucket", "logs");
     expect(page.last("createBucket")).toEqual({ name: "logs" });
     await page.press("Delete", page.row("media"));
-    await confirm();
+    await confirmByName("media");
     expect(page.last("deleteBucket")).toEqual({ name: "media" });
     await choose("d1");
     await create("New database", "crm");
     expect(page.last("createD1Database")).toEqual({ name: "crm" });
     await page.press("Delete", page.row("d1"));
-    await confirm();
-    expect(page.last("deleteD1Database")).toEqual({ databaseId: "d1" });
+    await confirmByName("shop");
+    expect(page.last("deleteD1Database")).toEqual({ databaseId: "d1", name: "shop" });
     await choose("kv");
     await create("New namespace", "cache");
     expect(page.last("createKvNamespace")).toEqual({ title: "cache" });
     await page.press("Delete", page.row("n1"));
-    await confirm();
-    expect(page.last("deleteKvNamespace")).toEqual({ namespaceId: "n1" });
+    await confirmByName("flags");
+    expect(page.last("deleteKvNamespace")).toEqual({ namespaceId: "n1", name: "flags" });
     await choose("hyperdrive");
     await page.press("Open", page.row("h1"));
     expect(page.drawer()!.textContent).toContain("db.example.com");
     expect(page.container.textContent).not.toContain("do-not-show");
     await page.press("Delete", page.row("h1"));
-    await confirm();
-    expect(page.last("deleteHyperdriveConfig")).toEqual({ configId: "h1" });
+    await confirmByName("pg");
+    expect(page.last("deleteHyperdriveConfig")).toEqual({ configId: "h1", name: "pg" });
+  });
+
+  it("deletes no bucket or database while the settings do not allow it", async () => {
+    page = await openPage(Storage, "cloudflare-storage", { ...answers, "@rightplace/cloudflare-core.getDeletionSetting": () => ({ allowed: false }) });
+    await page.press("Delete", page.row("media"));
+    expect(modal().textContent).toContain("under Deletion");
+    expect(modal().querySelector("input")).toBeNull();
+    expect(page.has("Delete", modal())).toBe(false);
+    await page.press("Close", modal());
+    expect(page.names()).not.toContain("deleteBucket");
   });
 
   it("opens the table editor of a D1 database and comes back", async () => {
@@ -638,5 +658,17 @@ describe("Storage", () => {
       await page.drop("D2", [], ["photos"]);
       expect(page.container.textContent).toContain("Folders cannot be uploaded yet");
     });
+  });
+});
+
+describe("Settings > Deletion", () => {
+  it("is off until turned on, and shows what was saved", async () => {
+    let allowed = false;
+    page = await openPage(Deletion, "cloudflare-core", { getDeletionSetting: () => ({ allowed }), setDeletionSetting: (p) => ({ allowed: (allowed = p.allowed as boolean) }) });
+    const toggle = () => page.container.querySelector<HTMLElement>('[role="switch"]')!;
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await page.click(toggle());
+    expect(page.last("setDeletionSetting")).toEqual({ allowed: true });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 });

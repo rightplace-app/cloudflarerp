@@ -10,10 +10,12 @@
 
 mod bucket_facts;
 mod cf;
+mod deletion;
 mod objects;
 
 use cf::{acct_path, cf_api, cf_api_all, cf_api_page, enc, js_string, log_activity, opt_str, str_param, truthy, Req, R};
 use bucket_facts::list_bucket_facts;
+use deletion::{delete_bucket, delete_d1_database, delete_hyperdrive_config, delete_kv_namespace};
 use objects::{delete_objects, list_bucket_addresses, list_objects, put_object};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
@@ -83,15 +85,6 @@ fn create_bucket(ctx: &Ctx, params: Value) -> R {
     Ok(out)
 }
 
-fn delete_bucket(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let name = str_param(&params, "name")?;
-    let path = acct_path(ctx, &resource_id, &format!("r2/buckets/{}", enc(&name)))?;
-    let out = cf_api(ctx, &resource_id, &Req::new("DELETE", path))?;
-    log_activity(ctx, &resource_id, &format!("Deleted R2 bucket {name}"));
-    Ok(out)
-}
-
 // ── D1 ───────────────────────────────────────────────────────────────
 
 fn list_d1_databases(ctx: &Ctx, params: Value) -> R {
@@ -106,15 +99,6 @@ fn create_d1_database(ctx: &Ctx, params: Value) -> R {
     let path = acct_path(ctx, &resource_id, "d1/database")?;
     let out = cf_api(ctx, &resource_id, &Req::new("POST", path).body(json!({ "name": name })))?;
     log_activity(ctx, &resource_id, &format!("Created D1 database {name}"));
-    Ok(out)
-}
-
-fn delete_d1_database(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let database_id = str_param(&params, "databaseId")?;
-    let path = acct_path(ctx, &resource_id, &format!("d1/database/{database_id}"))?;
-    let out = cf_api(ctx, &resource_id, &Req::new("DELETE", path))?;
-    log_activity(ctx, &resource_id, "Deleted D1 database");
     Ok(out)
 }
 
@@ -196,15 +180,6 @@ fn create_kv_namespace(ctx: &Ctx, params: Value) -> R {
     let path = acct_path(ctx, &resource_id, "storage/kv/namespaces")?;
     let out = cf_api(ctx, &resource_id, &Req::new("POST", path).body(json!({ "title": title })))?;
     log_activity(ctx, &resource_id, &format!("Created KV namespace {title}"));
-    Ok(out)
-}
-
-fn delete_kv_namespace(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let namespace_id = str_param(&params, "namespaceId")?;
-    let path = acct_path(ctx, &resource_id, &format!("storage/kv/namespaces/{namespace_id}"))?;
-    let out = cf_api(ctx, &resource_id, &Req::new("DELETE", path))?;
-    log_activity(ctx, &resource_id, "Deleted KV namespace");
     Ok(out)
 }
 
@@ -318,15 +293,6 @@ fn update_hyperdrive_config(ctx: &Ctx, params: Value) -> R {
     let path = acct_path(ctx, &resource_id, &format!("hyperdrive/configs/{config_id}"))?;
     let out = cf_api(ctx, &resource_id, &Req::new("PUT", path).body(hyperdrive_body(&params)))?;
     log_activity(ctx, &resource_id, &format!("Updated Hyperdrive config {name}"));
-    Ok(out)
-}
-
-fn delete_hyperdrive_config(ctx: &Ctx, params: Value) -> R {
-    let resource_id = str_param(&params, "resourceId")?;
-    let config_id = str_param(&params, "configId")?;
-    let path = acct_path(ctx, &resource_id, &format!("hyperdrive/configs/{config_id}"))?;
-    let out = cf_api(ctx, &resource_id, &Req::new("DELETE", path))?;
-    log_activity(ctx, &resource_id, "Deleted Hyperdrive config");
     Ok(out)
 }
 

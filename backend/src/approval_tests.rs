@@ -11,13 +11,18 @@ fn ctx() -> Ctx {
 /// Cloudflare with these things at these paths. What is not here answers 404; `!` cannot be read.
 /// Gives back the requests that were made.
 fn cloudflare(things: &[(&str, Value)]) -> Rc<RefCell<Vec<String>>> {
+    cloudflare_where(true, things)
+}
+
+/// `allowed`: whether the person allows deleting whole buckets and databases.
+fn cloudflare_where(allowed: bool, things: &[(&str, Value)]) -> Rc<RefCell<Vec<String>>> {
     let things: BTreeMap<String, Value> = things.iter().map(|(path, thing)| ((*path).to_owned(), thing.clone())).collect();
     let asked: Rc<RefCell<Vec<String>>> = Default::default();
     let seen = asked.clone();
     set_op_handler(move |op, p| {
         Ok(match op {
             "cloudServers.connection" => json!({ "id": "conn", "selectedAccountId": "acc" }),
-            "resource.getConfig" => json!({ "accounts": [{ "id": "acc", "name": "Acme" }] }),
+            "resource.getConfig" => json!({ "accounts": [{ "id": "acc", "name": "Acme" }], "allowStorageDeletion": allowed }),
             "http.requestAuthed" => {
                 let path = p["path"].as_str().unwrap();
                 // RightPlace waits 20 seconds for the check.
@@ -51,9 +56,9 @@ fn zone() -> (&'static str, Value) {
 fn every_method_that_deletes_or_changes_asks_and_no_other() {
     const FREE: &[&str] = &[
         // They only read, or read Cloudflare into this Applet's own copy.
-        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
-        "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
-        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
+        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
+        "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
+        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
         "createBucket", "createD1Database", "createKvNamespace", "createHyperdriveConfig", "createTunnel", "createQueue",
         // Sends a file another Applet lends for the length of its call: run later, the file is gone.
@@ -90,7 +95,30 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (29, 52, 1));
+    assert_eq!((asking, free, checks), (30, 56, 1));
+}
+
+#[test]
+fn whole_buckets_and_databases_go_only_where_that_is_allowed_and_by_their_name() {
+    let things = [("accounts/acc/r2/buckets/site", json!({ "name": "site" })), ("accounts/acc/d1/database/d1", json!({ "name": "shop" })), ("accounts/acc/storage/kv/namespaces/n1", json!({ "title": "flags" })), ("accounts/acc/hyperdrive/configs/h1", json!({ "name": "pg" }))];
+    let calls = |name: &str| [("storage.deleteBucket", json!({ "name": "site" })), ("storage.deleteD1Database", json!({ "databaseId": "d1", "name": name })), ("storage.deleteKvNamespace", json!({ "namespaceId": "n1", "name": name })), ("storage.deleteHyperdriveConfig", json!({ "configId": "h1", "name": name }))];
+    cloudflare_where(false, &things);
+    for (method, params) in calls("shop") {
+        let answer = ask(method, params);
+        assert_eq!((&answer["answer"], &answer["reason"]), (&json!("refuse"), &json!(crate::deletion::OFF)), "{method}");
+    }
+    assert_eq!(ask("core.setDeletionSetting", json!({ "allowed": true }))["answer"], "ask");
+    assert_eq!(ask("core.setDeletionSetting", json!({ "allowed": false }))["answer"], "run");
+    cloudflare_where(true, &things);
+    for (method, params) in calls("other").into_iter().skip(1) {
+        assert_eq!(ask(method, params)["answer"], "refuse", "{method}");
+    }
+    assert_eq!(ask("storage.deleteBucket", json!({ "name": "site" }))["answer"], "ask");
+    // The general request is no way around it.
+    for params in [json!({ "method": "DELETE", "path": "r2/buckets/site", "accountScoped": true }), json!({ "method": "DELETE", "path": "/accounts/acc/d1/database/d1/" })] {
+        assert_eq!(ask("core.apiRequest", params)["reason"], crate::deletion::BY_ITS_METHOD);
+    }
+    assert_eq!(ask("core.apiRequest", json!({ "method": "DELETE", "path": "accounts/acc/r2/buckets/site/lifecycle" }))["answer"], "ask");
 }
 
 #[test]
@@ -100,8 +128,8 @@ fn a_deletion_names_what_goes() {
     let answer = ask("dns.deleteDnsRecord", json!({ "zoneId": "z1", "recordId": "r1" }));
     assert_eq!((&answer["answer"], &answer["title"], &answer["items"]), (&json!("ask"), &json!("Delete DNS record A www.example.com"), &json!(["A www.example.com → 192.0.2.1, proxied"])));
     assert!(answer["hour"].is_null());
-    assert_eq!(ask("storage.deleteD1Database", json!({ "databaseId": "d1" }))["title"], "Delete D1 database shop in Cloudflare account Acme");
-    assert_eq!(ask("storage.deleteKvNamespace", json!({ "namespaceId": "n1" }))["title"], "Delete KV namespace flags in Cloudflare account Acme");
+    assert_eq!(ask("storage.deleteD1Database", json!({ "databaseId": "d1", "name": "shop" }))["title"], "Delete D1 database shop in Cloudflare account Acme");
+    assert_eq!(ask("storage.deleteKvNamespace", json!({ "namespaceId": "n1", "name": "flags" }))["title"], "Delete KV namespace flags in Cloudflare account Acme");
     assert_eq!(ask("storage.deleteObjects", json!({ "bucket": "site", "keys": ["a.jpg", "b.jpg"] }))["title"], "Delete 2 files from R2 bucket site in Cloudflare account Acme");
     // Nothing there: nobody is asked.
     assert_eq!(ask("dns.deleteDnsRecord", json!({ "zoneId": "z1", "recordId": "gone" }))["answer"], "refuse");

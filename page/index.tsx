@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { defineApplet } from "@rightplace/applet-sdk/v2";
 
 import CloudflareCorePage from "./components/CloudflareCorePage.js";
+import DeletionSettings from "./components/DeletionSettings.js";
 import { CloudflareFrame } from "./shared/cloudflare/components/CloudflareFrame.js";
 
 const APPLET_ID = "@rightplace/cloudflare-core";
@@ -20,6 +21,9 @@ export const mount = defineApplet({
   entities: [],
   events: [],
   resourceTypes: ["cloudflare"],
-  render: ({ ctx }) =>
-    createElement(CloudflareFrame, { ctx, slug: "cloudflare-core", children: createElement(CloudflareCorePage, { ctx }) }),
+  render: ({ ctx, tabPath }) => {
+    if (tabPath === "settings" || tabPath === "agent") return null;
+    if (tabPath === "deletion") return createElement(DeletionSettings, { ctx });
+    return createElement(CloudflareFrame, { ctx, slug: "cloudflare-core", children: createElement(CloudflareCorePage, { ctx }) });
+  },
 }).mount;

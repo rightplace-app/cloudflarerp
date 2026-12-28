@@ -173,6 +173,11 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
       await reload();
     },
   });
+  /** A whole bucket or database: the name is typed first, and Cloudflare's copy has to have it too. */
+  const wholeRemoval = (label: string, name: string, method: string, params: Record<string, unknown>, reload: () => Promise<void>) => ({
+    ...removal(`${label} ${name}`, method, { ...params, name }, reload),
+    typed: { name, allowed: async () => (await call<{ allowed: boolean }>("@rightplace/cloudflare-core.getDeletionSetting")).allowed },
+  });
   const creation = (label: string, title: string, field: string, placeholder: string, method: string, param: string, reload: () => Promise<void>) => ({
     label,
     title,
@@ -233,7 +238,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               emptyText="No R2 buckets."
               onRefresh={() => { bucketFacts.again(); void buckets.reload(); }}
               add={creation("New bucket", "New R2 bucket", "Name", "my-bucket", "createBucket", "name", buckets.reload)}
-              remove={(b) => removal(`bucket ${b.name}`, "deleteBucket", { name: b.name }, buckets.reload)}
+              remove={(b) => wholeRemoval("bucket", b.name, "deleteBucket", {}, buckets.reload)}
               renderDetail={(b, { askRemove }) => (
                 <CfDetails>
                   <CfSection>
@@ -265,7 +270,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               onRefresh={() => void databases.reload()}
               child={{ label: "Tables", open: (d) => goTo({ section: "d1", item: d.uuid, label: d.name }) }}
               add={creation("New database", "New D1 database", "Name", "my-database", "createD1Database", "name", databases.reload)}
-              remove={(d) => removal(`D1 database ${d.name}`, "deleteD1Database", { databaseId: d.uuid }, databases.reload)}
+              remove={(d) => wholeRemoval("D1 database", d.name, "deleteD1Database", { databaseId: d.uuid }, databases.reload)}
               renderDetail={(d, { askRemove }) => (
                 <CfDetails>
                   <CfSection>
@@ -310,7 +315,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               onRefresh={() => void namespaces.reload()}
               child={{ label: "Keys", open: (n) => goTo({ section: "kv", item: n.id, label: n.title }) }}
               add={creation("New namespace", "New KV namespace", "Title", "my-namespace", "createKvNamespace", "title", namespaces.reload)}
-              remove={(n) => removal(`KV namespace ${n.title}`, "deleteKvNamespace", { namespaceId: n.id }, namespaces.reload)}
+              remove={(n) => wholeRemoval("KV namespace", n.title, "deleteKvNamespace", { namespaceId: n.id }, namespaces.reload)}
               renderDetail={(n, { askRemove }) => (
                 <CfDetails>
                   <CfSection>
@@ -363,7 +368,7 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               columns={HYPERDRIVE_COLUMNS}
               emptyText="No Hyperdrive configs. Create/update via the agent tools or apiRequest (origin carries DB credentials — the v1 UI is read + delete)."
               onRefresh={() => void configs.reload()}
-              remove={(c) => removal(`Hyperdrive config ${c.name}`, "deleteHyperdriveConfig", { configId: c.id }, configs.reload)}
+              remove={(c) => wholeRemoval("Hyperdrive config", c.name, "deleteHyperdriveConfig", { configId: c.id }, configs.reload)}
               renderDetail={(c, { askRemove }) => {
                 // Named one by one: an origin may carry database credentials.
                 const origin = (c.origin ?? {}) as { scheme?: string; host?: string; port?: number; database?: string; user?: string };

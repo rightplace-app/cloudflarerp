@@ -18,6 +18,7 @@ mod approval;
 mod uploads;
 use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared};
 mod cf;
+mod deletion;
 mod js;
 mod sql;
 #[cfg(test)]
@@ -40,6 +41,8 @@ rp_applet_guest::methods! {
     listAccounts => list_accounts,
     setAccount => set_account,
     scanCapabilities => scan_capabilities_method,
+    getDeletionSetting => get_deletion_setting,
+    setDeletionSetting => set_deletion_setting,
     getCapabilities => get_capabilities,
     apiRequest => api_request,
     uploadLent => upload_lent,
@@ -425,6 +428,20 @@ fn scan_capabilities_method(ctx: &Ctx, params: Value) -> R {
     Ok(json!({ "capabilities": capabilities, "scannedAt": scanned_at }))
 }
 
+/// `{allowed}`: whether whole buckets and databases may be deleted through this Applet.
+fn get_deletion_setting(ctx: &Ctx, params: Value) -> R {
+    Ok(json!({ "allowed": deletion::allowed(ctx, &resource_only(&params)?) }))
+}
+
+fn set_deletion_setting(ctx: &Ctx, params: Value) -> R {
+    let p = parse(&params, &[("resourceId", Kind::Str, true), ("allowed", Kind::Bool, true)])?;
+    let resource_id = p["resourceId"].as_str().unwrap_or_default();
+    let allowed = p["allowed"] == true;
+    deletion::set(ctx, resource_id, allowed)?;
+    cf::log_activity(ctx, resource_id, if allowed { "Allowed deleting buckets and databases" } else { "Turned off deleting buckets and databases" });
+    Ok(json!({ "allowed": allowed }))
+}
+
 fn check_approval(ctx: &Ctx, params: Value) -> R {
     approval::check(ctx, params)
 }
@@ -479,6 +496,9 @@ fn api_request(ctx: &Ctx, params: Value) -> R {
         path = format!("accounts/{}/{path}", s(acc));
     }
     let method = p.get("method").and_then(Value::as_str).unwrap_or("GET").to_owned();
+    if method == "DELETE" && deletion::whole_thing(&path) {
+        return Err(MethodError::new(format!("cloudflare-core.apiRequest: {}", deletion::BY_ITS_METHOD)));
+    }
     let query = match p.get("query") {
         Some(Value::Object(map)) => js::entries(&Value::Object(map.clone()))
             .into_iter()

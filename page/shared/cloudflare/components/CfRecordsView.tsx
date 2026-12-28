@@ -15,7 +15,7 @@ import { Loader2, PanelRight, Plus, RefreshCw, Trash2, type LucideIcon } from "l
 import { DEFAULT_PANEL_WIDTH, clampPanelWidth, loadPanelWidth, savePanelWidth } from "../lib/tablePersistence.js";
 import { CfTableSkeleton } from "./CfSkeleton.js";
 import { CfDrawer } from "./CfDrawer.js";
-import { ConfirmModal } from "./ConfirmModal.js";
+import { ConfirmModal, type TypedName } from "./ConfirmModal.js";
 import type { CfList } from "./useCfData.js";
 import type { DraftGuard } from "./useDraftGuard.js";
 import { useTablePersistence } from "./useTablePersistence.js";
@@ -58,7 +58,7 @@ export interface CfRecordsViewProps<T> {
   /** Another list this row leads to (a zone's records). */
   child?: { label: string; open: (row: T) => void };
   /** Asked first, then run; the list is read again by the caller. */
-  remove?: (row: T) => { title: string; message: string; run: () => Promise<void> };
+  remove?: (row: T) => { title: string; message: string; typed?: TypedName; run: () => Promise<void> };
   add?: { label: string; title: string; render: (done: () => void) => ReactNode };
   renderDetail: (row: T, api: { askRemove: () => void }) => ReactNode;
 }
@@ -361,7 +361,7 @@ function RecordsTable<T>({
       )}
 
       {removal && (
-        <ConfirmModal title={removal.title} message={removal.message} busy={busy} onClose={() => setRemoving(null)} onConfirm={confirmRemoval} />
+        <ConfirmModal title={removal.title} message={removal.message} typed={removal.typed} busy={busy} onClose={() => setRemoving(null)} onConfirm={confirmRemoval} />
       )}
     </div>
   );

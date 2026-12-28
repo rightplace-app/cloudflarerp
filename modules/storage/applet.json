@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-storage",
-  "version": "0.0.19",
+  "version": "0.0.20",
   "name": "Cloudflare Storage",
   "author": "RightPlace Team",
   "icon": "Database",
@@ -186,7 +186,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete an R2 bucket by name (must be empty). An agent waits for the person's yes.",
+      "description": "Delete an R2 bucket (it must be empty). Works only while the person allows deletion in this Applet's settings (off by default), and only with the exact name the bucket has now. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -195,7 +195,9 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact name of the bucket, as a confirmation."
           }
         },
         "required": [
@@ -422,7 +424,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a D1 database by uuid. An agent waits for the person's yes.",
+      "description": "Delete a D1 database by uuid. Works only while the person allows deletion in this Applet's settings (off by default), and only with the exact name the database has now. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -432,11 +434,17 @@
           },
           "databaseId": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact name of the database, as a confirmation."
           }
         },
         "required": [
           "resourceId",
-          "databaseId"
+          "databaseId",
+          "name"
         ],
         "additionalProperties": false
       },
@@ -573,7 +581,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a KV namespace by id. An agent waits for the person's yes.",
+      "description": "Delete a KV namespace by id. Works only while the person allows deletion in this Applet's settings (off by default), and only with the exact name the namespace has now. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -583,11 +591,17 @@
           },
           "namespaceId": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact name of the namespace, as a confirmation."
           }
         },
         "required": [
           "resourceId",
-          "namespaceId"
+          "namespaceId",
+          "name"
         ],
         "additionalProperties": false
       },
@@ -878,7 +892,7 @@
       "permission": "cloudflare:write",
       "approval": "ask",
       "defaultEnabled": true,
-      "description": "Delete a Hyperdrive config by id. An agent waits for the person's yes.",
+      "description": "Delete a Hyperdrive config by id. Works only while the person allows deletion in this Applet's settings (off by default), and only with the exact name the config has now. An agent waits for the person's yes.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -888,11 +902,17 @@
           },
           "configId": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact name of the config, as a confirmation."
           }
         },
         "required": [
           "resourceId",
-          "configId"
+          "configId",
+          "name"
         ],
         "additionalProperties": false
       },
