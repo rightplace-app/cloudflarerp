@@ -6,10 +6,13 @@ import { cfErrorMessage } from "../shared/cloudflare/lib/formatError.js";
 
 export interface Usage {
   websites: {
-    websites: number; requests: number; failed: number; visitors: number;
-    before: { requests: number; visitors: number };
+    websites: number; requests: number; failed: number;
+    /** A day. */
+    visits: number;
+    /** Cloudflare keeps a month: nothing to compare 30 days with. */
+    before: { requests: number; visits: number } | null;
     days: Array<{ date: string; requests: number; sites: Record<string, number> }>;
-    sites: Array<{ name: string; requests: number; visitors: number; bytes: number; failed: number; mostly: number | null }>;
+    sites: Array<{ name: string; requests: number; visits: number; bytes: number; failed: number; mostly: number | null }>;
   };
   workers: {
     requests: number; errors: number; before: { requests: number };

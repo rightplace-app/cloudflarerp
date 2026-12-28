@@ -21,7 +21,7 @@ type Rows = LayoutRow<WidgetId>[];
 const firstRows = (): Rows => {
   const w = (id: WidgetId) => widget<WidgetId>(id);
   return [
-    row(group("row", (["requests", "visitors", "failed", "workerRequests", "stored"] as const).map(w), [1, 1, 1, 1, 1]), 132),
+    row(group("row", (["requests", "visits", "failed", "workerRequests", "stored"] as const).map(w), [1, 1, 1, 1, 1]), 132),
     row(group("row", [w("traffic"), w("sites")], [1.5, 1]), 300),
     row(group("row", [w("failing"), w("workerDays"), w("workers")], [1.15, 1, 1.25]), 296),
     row(group("row", [w("buckets"), w("d1Read"), w("objectErrors")], [1.1, 1, 1]), 250),
@@ -124,7 +124,7 @@ export function OverviewDashboard({ ctx, status, onManage }: { ctx: AppletCtx; s
       {missing && (
         <div className={`${BEM}__permission flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted px-3 py-2`}>
           <span className="min-w-0 flex-1 basis-80">
-            This connection may not read statistics. An API token needs Account Analytics (Read) and Zone Analytics (Read). A Cloudflare sign-in made before RightPlace asked for statistics has to be made again.
+            This connection may not read statistics. An API token needs Account Analytics (Read).
           </span>
           <Button variant="outline" size="sm" onClick={onManage}>Open Cloud accounts</Button>
         </div>

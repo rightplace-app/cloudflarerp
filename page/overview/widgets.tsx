@@ -104,8 +104,8 @@ const kind = <S extends Section>(widget: WidgetKind<S>) => widget as unknown as 
 const most = <R,>(rows: R[], of: (row: R) => number) => rows.reduce((top, row) => Math.max(top, of(row)), 0);
 
 export const WIDGETS = {
-  requests: kind({ title: "Website requests", section: "websites", show: (d, { days }) => <Stat value={short(d.requests)} note={change(d.requests, d.before.requests, days)} /> }),
-  visitors: kind({ title: "Visitors a day", section: "websites", show: (d, { days }) => <Stat value={short(d.visitors)} note={change(d.visitors, d.before.visitors, days)} /> }),
+  requests: kind({ title: "Website requests", section: "websites", show: (d, { days }) => <Stat value={short(d.requests)} note={change(d.requests, d.before?.requests, days)} /> }),
+  visits: kind({ title: "Visits a day", section: "websites", show: (d, { days }) => <Stat value={short(d.visits)} note={change(d.visits, d.before?.visits, days)} /> }),
   failed: kind({ title: "Failed requests (5xx)", section: "websites", show: (d) => <Stat value={short(d.failed)} note={d.requests ? `${((100 * d.failed) / d.requests).toFixed(1)}% of all requests` : undefined} /> }),
   workerRequests: kind({ title: "Worker requests", section: "workers", show: (d, { days }) => <Stat value={short(d.requests)} note={change(d.requests, d.before.requests, days)} /> }),
   stored: kind({ title: "Stored in R2", section: "r2", show: (d, { days }) => <Stat value={sizeOf(d.bytes)} note={change(d.bytes, d.before?.bytes, days)} /> }),
@@ -122,7 +122,7 @@ export const WIDGETS = {
   sites: kind({
     title: "Busiest websites", section: "websites",
     show: (d) => <List type="cloudflare.website" none="No website had a request" rows={d.sites.filter((site) => site.requests > 0).slice(0, 8)} columns={[
-      { label: "Website", of: (r) => r.name }, { label: "Requests", of: (r) => short(r.requests) }, { label: "Visitors a day", of: (r) => short(r.visitors) }, { label: "Data", of: (r) => sizeOf(r.bytes) }]} />,
+      { label: "Website", of: (r) => r.name }, { label: "Requests", of: (r) => short(r.requests) }, { label: "Visits a day", of: (r) => short(r.visits) }, { label: "Data", of: (r) => sizeOf(r.bytes) }]} />,
   }),
   failing: kind({
     title: "Websites that fail", section: "websites", unit: () => "more than 1% of requests",

@@ -11,8 +11,10 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
 const DAY_MS: f64 = 86_400_000.0;
-/// Cloudflare takes ten websites in one question.
-const ZONES_AT_ONCE: usize = 10;
+/// Cloudflare keeps the numbers of websites this long.
+const WEBSITE_DAYS: usize = 31;
+/// The most rows of one answer: a website and day each, at 31 days for 300 websites.
+const MOST: usize = 10_000;
 const TOP: usize = 10;
 
 pub const SECTIONS: &[&str] = &["websites", "workers", "r2", "d1", "durableObjects"];
@@ -56,9 +58,6 @@ impl Span {
     }
     fn dates(&self) -> String {
         format!("date_geq:\"{}\",date_leq:\"{}\"", self.first(), self.last())
-    }
-    fn dates_before(&self) -> String {
-        format!("date_geq:\"{}\",date_leq:\"{}\"", self.before.0, self.before.1)
     }
     fn times(&self) -> String {
         format!("datetime_geq:\"{}T00:00:00Z\",datetime_leq:\"{}T23:59:59Z\"", self.first(), self.last())
@@ -135,48 +134,52 @@ fn websites(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
         }
     }
     let names: HashMap<&str, &str> = zones.iter().map(|(id, name)| (id.as_str(), name.as_str())).collect();
-    let (mut sites, mut days) = (Vec::new(), vec![(0.0, Map::new()); span.days.len()]);
-    let (mut visitors, mut before) = (0.0, (0.0, 0.0));
-    for some in zones.chunks(ZONES_AT_ONCE) {
-        let ids = json!(some.iter().map(|(id, _)| id).collect::<Vec<_>>());
-        let answer = ask(ctx, resource_id, format!(
-            "{{viewer{{zones(filter:{{zoneTag_in:{ids}}}){{zoneTag now:httpRequests1dGroups(limit:100,filter:{{{}}}){{dimensions{{date}} sum{{requests bytes responseStatusMap{{edgeResponseStatus requests}}}} uniq{{uniques}}}} before:httpRequests1dGroups(limit:100,filter:{{{}}}){{dimensions{{date}} sum{{requests}} uniq{{uniques}}}}}}}}}}",
-            span.dates(), span.dates_before()))?;
-        for zone in rows(&answer["zones"]) {
-            let Some(name) = zone["zoneTag"].as_str().and_then(|id| names.get(id)) else { continue };
-            let (mut requests, mut seen, mut bytes) = (0.0, 0.0, 0.0);
-            let mut codes: BTreeMap<u64, f64> = BTreeMap::new();
-            for row in rows(&zone["now"]) {
-                let count = number(&row["sum"]["requests"]);
-                requests += count;
-                seen += number(&row["uniq"]["uniques"]);
-                bytes += number(&row["sum"]["bytes"]);
-                if let Some(at) = span.days.iter().position(|date| row["dimensions"]["date"] == date.as_str()) {
-                    days[at].0 += count;
-                    days[at].1.insert((*name).to_owned(), json!(count));
-                }
-                for code in rows(&row["sum"]["responseStatusMap"]) {
-                    let status = code["edgeResponseStatus"].as_u64().unwrap_or(0);
-                    if status >= 500 {
-                        *codes.entry(status).or_default() += number(&code["requests"]);
-                    }
-                }
-            }
-            for row in rows(&zone["before"]) {
-                before.0 += number(&row["sum"]["requests"]);
-                before.1 += number(&row["uniq"]["uniques"]);
-            }
-            visitors += seen;
-            let mostly = codes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(code, _)| *code);
-            sites.push(json!({ "name": name, "requests": requests, "visitors": (seen / span.days.len() as f64).round(), "bytes": bytes, "failed": codes.values().sum::<f64>(), "mostly": mostly }));
+    // The account's own numbers and not those of each website, which need one more permission.
+    let compares = span.days.len() * 2 <= WEBSITE_DAYS;
+    let before = if compares { format!(" before:httpRequestsOverviewAdaptiveGroups(limit:{MOST},filter:{{{}}}){{dimensions{{zoneTag}} sum{{requests visits}}}}", span.times_before()) } else { String::new() };
+    let found = ask_account(ctx, resource_id, account, &format!(
+        "days:httpRequestsOverviewAdaptiveGroups(limit:{MOST},filter:{{{0}}}){{dimensions{{date zoneTag}} sum{{requests bytes visits}}}} fails:httpRequestsOverviewAdaptiveGroups(limit:{MOST},filter:{{{0},edgeResponseStatus_geq:500}}){{dimensions{{zoneTag edgeResponseStatus}} sum{{requests}}}}{before}",
+        span.times()))?;
+    // Traffic that belongs to none of the account's websites, such as workers.dev, is left out.
+    let site_of = |row: &Value| row["dimensions"]["zoneTag"].as_str().and_then(|id| names.get(id)).copied();
+
+    #[derive(Default)]
+    struct Site {
+        requests: f64,
+        visits: f64,
+        bytes: f64,
+        codes: BTreeMap<u64, f64>,
+    }
+    let mut sites: BTreeMap<&str, Site> = names.values().map(|name| (*name, Site::default())).collect();
+    let mut days = vec![(0.0, Map::new()); span.days.len()];
+    for row in rows(&found["days"]) {
+        let Some(name) = site_of(row) else { continue };
+        let count = number(&row["sum"]["requests"]);
+        let site = sites.entry(name).or_default();
+        site.requests += count;
+        site.visits += number(&row["sum"]["visits"]);
+        site.bytes += number(&row["sum"]["bytes"]);
+        if let Some(at) = span.days.iter().position(|date| row["dimensions"]["date"] == date.as_str()) {
+            days[at].0 += count;
+            days[at].1.insert(name.to_owned(), json!(count));
         }
     }
-    sites.sort_by(|a, b| number(&b["requests"]).total_cmp(&number(&a["requests"])));
+    for row in rows(&found["fails"]) {
+        let (Some(name), Some(code)) = (site_of(row), row["dimensions"]["edgeResponseStatus"].as_u64()) else { continue };
+        *sites.entry(name).or_default().codes.entry(code).or_default() += number(&row["sum"]["requests"]);
+    }
     let a_day = |sum: f64| (sum / span.days.len() as f64).round();
+    let earlier = |field: &str| rows(&found["before"]).filter(|row| site_of(row).is_some()).map(|row| number(&row["sum"][field])).sum::<f64>();
+    let before = if compares { json!({ "requests": earlier("requests"), "visits": a_day(earlier("visits")) }) } else { Value::Null };
+    let visits = a_day(sites.values().map(|site| site.visits).sum());
+    let mut sites: Vec<Value> = sites.into_iter().map(|(name, site)| {
+        let mostly = site.codes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(code, _)| *code);
+        json!({ "name": name, "requests": site.requests, "visits": a_day(site.visits), "bytes": site.bytes, "failed": site.codes.values().sum::<f64>(), "mostly": mostly })
+    }).collect();
+    sites.sort_by(|a, b| number(&b["requests"]).total_cmp(&number(&a["requests"])));
     let sum = |field: &str| sites.iter().map(|site| number(&site[field])).sum::<f64>();
     Ok(json!({
-        "websites": zones.len(), "requests": sum("requests"), "failed": sum("failed"), "visitors": a_day(visitors),
-        "before": { "requests": before.0, "visitors": a_day(before.1) },
+        "websites": zones.len(), "requests": sum("requests"), "failed": sum("failed"), "visits": visits, "before": before,
         "days": span.days.iter().zip(&days).map(|(date, (requests, sites))| json!({ "date": date, "requests": requests, "sites": sites })).collect::<Vec<_>>(),
         "sites": sites,
     }))
@@ -317,21 +320,29 @@ mod tests {
 
     #[test]
     fn websites_are_added_up_and_the_failing_ones_say_why() {
-        let zones = leaked(vec![("zones", json!([{ "id": "z1", "name": "shop.test" }, { "id": "z2", "name": "blog.test" }]))]);
-        let asked = cloudflare(zones, |_| (200, json!({ "data": { "viewer": { "zones": [
-            { "zoneTag": "z2", "now": [{ "dimensions": { "date": "2026-12-28" }, "sum": { "requests": 10, "bytes": 5, "responseStatusMap": [{ "edgeResponseStatus": 200, "requests": 10 }] }, "uniq": { "uniques": 3 } }], "before": [] },
-            { "zoneTag": "z1", "now": [
-                { "dimensions": { "date": "2026-12-27" }, "sum": { "requests": 100, "bytes": 50, "responseStatusMap": [{ "edgeResponseStatus": 521, "requests": 30 }, { "edgeResponseStatus": 500, "requests": 2 }] }, "uniq": { "uniques": 9 } },
-                { "dimensions": { "date": "2026-12-28" }, "sum": { "requests": 40, "bytes": 1, "responseStatusMap": [] }, "uniq": { "uniques": 5 } }],
-              "before": [{ "dimensions": { "date": "2026-12-26" }, "sum": { "requests": 70 }, "uniq": { "uniques": 4 } }] },
-        ] } }, "errors": null })));
+        let zones = || leaked(vec![("zones", json!([{ "id": "z1", "name": "shop.test" }, { "id": "z2", "name": "blog.test" }, { "id": "z3", "name": "quiet.test" }]))]);
+        let answer = |_: &str| {
+            let day = |date: &str, zone: &str, requests: u64, visits: u64| json!({ "dimensions": { "date": date, "zoneTag": zone }, "sum": { "requests": requests, "bytes": requests, "visits": visits } });
+            let fail = |zone: &str, code: u64, requests: u64| json!({ "dimensions": { "zoneTag": zone, "edgeResponseStatus": code }, "sum": { "requests": requests } });
+            (200, json!({ "data": { "viewer": { "accounts": [{
+                "days": [day("2026-12-28", "z2", 10, 3), day("2026-12-27", "z1", 100, 9), day("2026-12-28", "z1", 40, 5), day("2026-12-28", "workers.dev", 999, 999)],
+                "fails": [fail("z1", 521, 30), fail("z1", 500, 2), fail("workers.dev", 500, 9)],
+                "before": [{ "dimensions": { "zoneTag": "z1" }, "sum": { "requests": 70, "visits": 4 } }, { "dimensions": { "zoneTag": "workers.dev" }, "sum": { "requests": 5, "visits": 5 } }],
+            }] } }, "errors": null }))
+        };
+        let asked = cloudflare(zones(), answer);
         let found = read("websites", 2);
-        assert_eq!((&found["websites"], &found["requests"], &found["failed"], &found["visitors"]), (&json!(2), &json!(150.0), &json!(32.0), &json!(9.0)));
-        assert_eq!(found["before"], json!({ "requests": 70.0, "visitors": 2.0 }));
-        assert_eq!(found["sites"][0], json!({ "name": "shop.test", "requests": 140.0, "visitors": 7.0, "bytes": 51.0, "failed": 32.0, "mostly": 521 }));
+        assert_eq!((&found["websites"], &found["requests"], &found["failed"], &found["visits"]), (&json!(3), &json!(150.0), &json!(32.0), &json!(9.0)));
+        assert_eq!(found["before"], json!({ "requests": 70.0, "visits": 2.0 }));
+        assert_eq!(found["sites"][0], json!({ "name": "shop.test", "requests": 140.0, "visits": 7.0, "bytes": 140.0, "failed": 32.0, "mostly": 521 }));
         assert!(found["sites"][1]["mostly"].is_null());
+        assert_eq!(found["sites"][2]["requests"], 0.0);
         assert_eq!(found["days"], json!([{ "date": "2026-12-27", "requests": 100.0, "sites": { "shop.test": 100.0 } }, { "date": "2026-12-28", "requests": 50.0, "sites": { "blog.test": 10.0, "shop.test": 40.0 } }]));
-        assert!(asked.borrow()[0].contains("date_geq:\"2026-12-27\",date_leq:\"2026-12-28\"") && asked.borrow()[0].contains("date_geq:\"2026-12-25\",date_leq:\"2026-12-26\""));
+        assert!(asked.borrow()[0].contains("2026-12-27T00:00:00Z") && asked.borrow()[0].contains("datetime_geq:\"2026-12-25T00:00:00Z\",datetime_leq:\"2026-12-26T23:59:59Z\""));
+        // Cloudflare refuses the whole question when it asks for more than 32 days back.
+        let asked = cloudflare(zones(), answer);
+        assert!(read("websites", 30)["before"].is_null());
+        assert!(!asked.borrow()[0].contains("before:"));
     }
 
     #[test]

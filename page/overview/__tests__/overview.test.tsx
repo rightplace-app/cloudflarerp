@@ -11,9 +11,9 @@ beforeAll(() => { for (const side of ["offsetHeight", "offsetWidth", "clientHeig
 const days = ["2026-12-27", "2026-12-28"];
 const usage: Record<string, unknown> = {
   websites: {
-    websites: 2, requests: 1500, failed: 300, visitors: 40, before: { requests: 1000, visitors: 50 },
+    websites: 2, requests: 1500, failed: 300, visits: 40, before: { requests: 1000, visits: 50 },
     days: days.map((date) => ({ date, requests: 750, sites: { "shop.test": 500, "blog.test": 250 } })),
-    sites: [{ name: "shop.test", requests: 1000, visitors: 30, bytes: 2_000_000, failed: 300, mostly: 521 }, { name: "blog.test", requests: 500, visitors: 10, bytes: 1000, failed: 1, mostly: 500 }],
+    sites: [{ name: "shop.test", requests: 1000, visits: 30, bytes: 2_000_000, failed: 300, mostly: 521 }, { name: "blog.test", requests: 500, visits: 10, bytes: 1000, failed: 1, mostly: 500 }],
   },
   workers: { requests: 20000, errors: 3, before: { requests: 20000 }, days: days.map((date) => ({ date, requests: 10000, errors: 1 })), workers: [{ name: "api", requests: 20000, errors: 3, cpuMs: 4.595 }] },
   r2: { bytes: 5e9, count: 1, buckets: [{ name: "media", bytes: 5e9, files: 3 }], before: { bytes: 0 } },
@@ -41,7 +41,7 @@ describe("Overview", () => {
     await open();
     expect(card("Website requests").textContent).toContain("1,500");
     expect(card("Website requests").textContent).toContain("▲ 50% vs the 14 days before");
-    expect(card("Visitors a day").textContent).toContain("▼ 20%");
+    expect(card("Visits a day").textContent).toContain("▼ 20%");
     expect(card("Failed requests (5xx)").textContent).toContain("20.0% of all requests");
     expect(card("Worker requests").textContent).toContain("20K");
     expect(card("Busiest Workers").textContent).toContain("4.6 ms");
@@ -65,7 +65,7 @@ describe("Overview", () => {
       "@rightplace/cloudflare-storage.listBuckets": () => [{ name: "small" }, { name: "big" }],
       "@rightplace/cloudflare-storage.listBucketFacts": ({ buckets }) => (buckets as string[]).map((bucket) => ({ bucket, bytes: bucket === "big" ? 4e9 : 1e9 })),
     });
-    expect(page.container.textContent).toContain("needs Account Analytics (Read) and Zone Analytics (Read)");
+    expect(page.container.textContent).toContain("needs Account Analytics (Read)");
     expect(card("Website requests").textContent).toContain("No permission to read this");
     expect(card("Stored in R2").textContent).toContain("GB");
     expect(page.last("@rightplace/cloudflare-storage.listBucketFacts")).toEqual({ buckets: ["small", "big"] });

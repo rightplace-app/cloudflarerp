@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -421,7 +421,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "What the account did in the last days, one section a call: websites (requests, visitors, failed requests with the usual error code, per day and per site), workers (requests, errors, CPU time), r2 (bytes per bucket), d1 (rows read and written a day), durableObjects (requests and errors a day). `before` holds the same number of days before. `{missing: true}`: the connection may not read statistics.",
+      "description": "What the account did in the last days, one section a call: websites (requests, visits, failed requests with the usual error code, per day and per site), workers (requests, errors, CPU time), r2 (bytes per bucket), d1 (rows read and written a day), durableObjects (requests and errors a day). `before` holds the same number of days before, where Cloudflare still has them. `{missing: true}`: the connection may not read statistics.",
       "handler": "backend",
       "timeoutMs": 60000,
       "paramsSchema": {
