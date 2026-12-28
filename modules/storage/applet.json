@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-storage",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "name": "Cloudflare Storage",
   "author": "RightPlace Team",
   "icon": "Database",
@@ -14,7 +14,6 @@
   "category": "Infrastructure",
   "description": "R2 buckets, D1 databases with table editor + SQL console, KV namespaces and keys, Hyperdrive configs.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for storage: R2 bucket CRUD, D1 database CRUD + queryD1 SQL execution, KV namespace/key/value CRUD, Hyperdrive config CRUD. All account-scoped (uses the parent Cloudflare resource's selected account + token).",
-  "maturity": "beta",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "storage",
   "subLabel": "Storage",

@@ -1,7 +1,5 @@
-// applets/cloudflare-core/src/components/CloudflareCorePage.tsx
-//
-// Owner page of the Cloudflare applet: connection, account selection and
-// the capability overview. The areas (DNS, Storage, Workers, Tunnels,
+// Owner page of the Cloudflare applet: the dashboard of the account, and in the
+// settings (`Account`) the account selection and what the connection may use. The areas (DNS, Storage, Workers, Tunnels,
 // Zero Trust) are modules of this applet (`parentApplet` in their
 // applet.json); `CloudflareFrame` lists them in the left sidebar and shows
 // the connect view while no connection is assigned.
@@ -28,6 +26,7 @@ import {
 import { CfOverviewSkeleton } from "../shared/cloudflare/components/CfSkeleton.js";
 import { callMethod } from "../shared/cloudflare/lib/callMethod.js";
 import { cfErrorMessage } from "../shared/cloudflare/lib/formatError.js";
+import { OverviewDashboard } from "../overview/OverviewDashboard.js";
 import { openCloudAccounts } from "../shared/cloudflare/components/CloudflareFrame.js";
 
 const CORE = "@rightplace/cloudflare-core";
@@ -40,9 +39,11 @@ const AREA_LABELS: Record<string, string> = {
 
 interface Props {
   ctx: AppletCtx;
+  /** The settings section: the account and what the connection may use, in place of the dashboard. */
+  settings?: boolean;
 }
 
-export default function CloudflareCorePage({ ctx }: Props) {
+export default function CloudflareCorePage({ ctx, settings }: Props) {
   const resourceId = ctx.resourceId ?? "";
 
   const [config, setConfig] = useState<CloudflareResourceConfig>({});
@@ -78,6 +79,8 @@ export default function CloudflareCorePage({ ctx }: Props) {
   }, [ctx, resourceId]);
 
   useEffect(() => {
+    // What is known of the account first: the dashboard does not wait for the check.
+    void loadConfig();
     void refreshStatus().then(loadConfig);
   }, [loadConfig, refreshStatus]);
 
@@ -140,6 +143,23 @@ export default function CloudflareCorePage({ ctx }: Props) {
     );
   }, [status]);
 
+  const expiry = expiresSoon && (
+    <div className="comp-cloudflare-core__expiry-warning flex items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-amber-600">
+      <AlertTriangle className="h-4 w-4" />
+      This API token expires within 14 days. Replace it in Cloud accounts.
+    </div>
+  );
+
+  // Without an account nothing can be shown of it: the page below asks for one.
+  if (!settings && config.defaultAccountId && (connected || status === "loading")) {
+    return (
+      <div className="comp-cloudflare-core flex h-full flex-col overflow-hidden">
+        {expiry}
+        <div className="min-h-0 flex-1"><OverviewDashboard key={config.defaultAccountId} ctx={ctx} status={connected ? null : statusBadge} onManage={manageConnection} /></div>
+      </div>
+    );
+  }
+
   return (
     <div className="comp-cloudflare-core flex h-full flex-col overflow-hidden">
       <div
@@ -155,12 +175,7 @@ export default function CloudflareCorePage({ ctx }: Props) {
         </Button>
       </div>
 
-      {expiresSoon && (
-        <div className="comp-cloudflare-core__expiry-warning flex items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-amber-600">
-          <AlertTriangle className="h-4 w-4" />
-          This API token expires within 14 days. Replace it in Cloud accounts.
-        </div>
-      )}
+      {expiry}
 
       {status === "loading" ? <CfOverviewSkeleton /> : !connected ? (
         <div className="comp-cloudflare-core__connect space-y-3 p-4">

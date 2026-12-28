@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-tunnels",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "name": "Cloudflare Tunnels",
   "author": "RightPlace Team",
   "icon": "Waypoints",
@@ -14,7 +14,6 @@
   "category": "Infrastructure",
   "description": "Cloudflare Tunnel: list with live connector status, create/delete, ingress configuration.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for Cloudflare Tunnel: list tunnels with live connector status, create/delete tunnels, read/update tunnel ingress configuration. Account-scoped via the parent Cloudflare resource.",
-  "maturity": "beta",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "tunnels",
   "subLabel": "Tunnels",

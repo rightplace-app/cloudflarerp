@@ -15,6 +15,7 @@
       "react/*": ["./node_modules/@types/react/*"],
       "react-dom": ["./node_modules/@types/react-dom"],
       "react-dom/*": ["./node_modules/@types/react-dom/*"],
+      "@rightplace/ui": ["./node_modules/@rightplace/ui"],
       "@/lib/utils": ["../../rightplace-project/packages/smart-table/src/lib/utils.ts"],
       "@rightplace/applet-host-compat/*": ["./node_modules/@rightplace/applet-host-compat/src/*"],
       "@shared/*": ["./page/shared/*"],

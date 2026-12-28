@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-workers",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "name": "Cloudflare Workers",
   "author": "RightPlace Team",
   "icon": "Zap",
@@ -14,7 +14,6 @@
   "category": "Infrastructure",
   "description": "Workers scripts (settings + secrets), Pages projects and deployments, Queues.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for compute: list/inspect Workers scripts + settings, manage Worker secrets (names only readable), list Pages projects + deployments, create/delete Queues. Script deploys are NOT supported in v1 — use wrangler. Account-scoped via the parent Cloudflare resource.",
-  "maturity": "beta",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "workers",
   "subLabel": "Workers",

@@ -1,0 +1,376 @@
+//! What the account did, for the Overview's dashboard: one section a call, so that each part shows as
+//! soon as it is there. It reads Cloudflare's GraphQL analytics and changes nothing.
+//!
+//! A connection without the permission to read statistics is no error here: the section then says
+//! `{missing: true}` and the page tells the person what to do.
+
+use crate::cf::{self, cf_api, op, Req, Thrown, T};
+use crate::{js, now, parse, Kind, R};
+use rp_applet_guest::{Ctx, MethodError};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap};
+
+const DAY_MS: f64 = 86_400_000.0;
+/// Cloudflare takes ten websites in one question.
+const ZONES_AT_ONCE: usize = 10;
+const TOP: usize = 10;
+
+pub const SECTIONS: &[&str] = &["websites", "workers", "r2", "d1", "durableObjects"];
+
+enum Stop {
+    /// The connection may not read this.
+    Missing,
+    Failed(Thrown),
+}
+
+impl From<Thrown> for Stop {
+    fn from(error: Thrown) -> Self {
+        // Cloudflare says "Authentication error" with 403 where a permission is missing.
+        if error.cf_status == Some(403.0) { Stop::Missing } else { Stop::Failed(error) }
+    }
+}
+
+type S<V = Value> = Result<V, Stop>;
+
+/// The days asked for, in Cloudflare's own (UTC), and the same number before them.
+struct Span {
+    days: Vec<String>,
+    before: (String, String),
+}
+
+fn day(ms: f64) -> String {
+    js::iso_string(ms).unwrap_or_default().chars().take(10).collect()
+}
+
+impl Span {
+    fn new(count: usize) -> Self {
+        let today = (now() / DAY_MS).floor() * DAY_MS;
+        let ago = |days: usize| day(today - days as f64 * DAY_MS);
+        Self { days: (0..count).rev().map(ago).collect(), before: (ago(count * 2 - 1), ago(count)) }
+    }
+    fn first(&self) -> &str {
+        &self.days[0]
+    }
+    fn last(&self) -> &str {
+        &self.days[self.days.len() - 1]
+    }
+    fn dates(&self) -> String {
+        format!("date_geq:\"{}\",date_leq:\"{}\"", self.first(), self.last())
+    }
+    fn dates_before(&self) -> String {
+        format!("date_geq:\"{}\",date_leq:\"{}\"", self.before.0, self.before.1)
+    }
+    fn times(&self) -> String {
+        format!("datetime_geq:\"{}T00:00:00Z\",datetime_leq:\"{}T23:59:59Z\"", self.first(), self.last())
+    }
+    fn times_before(&self) -> String {
+        format!("datetime_geq:\"{}T00:00:00Z\",datetime_leq:\"{}T23:59:59Z\"", self.before.0, self.before.1)
+    }
+}
+
+fn number(value: &Value) -> f64 {
+    value.as_f64().unwrap_or(0.0)
+}
+
+fn rows(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+/// One question to GraphQL: `data.viewer`.
+fn ask(ctx: &Ctx, resource_id: &str, query: String) -> S {
+    let answer = op(ctx, "http.requestAuthed", json!({
+        "resourceId": resource_id, "method": "POST", "path": "graphql",
+        "body": js::stringify(&json!({ "query": query })), "headers": { "Content-Type": "application/json" },
+        "appletId": crate::APPLET_ID, "manifestId": crate::APPLET_ID,
+    }))?;
+    let status = answer["status"].as_f64().unwrap_or(0.0);
+    let body = cf::json_parse(Some(&answer["body"])).unwrap_or(Value::Null);
+    let first = &body["errors"][0];
+    if !first.is_null() || !(200.0..300.0).contains(&status) {
+        let message = first["message"].as_str().unwrap_or("Cloudflare could not answer the statistics.");
+        let lower = message.to_ascii_lowercase();
+        if matches!(status as u16, 401 | 403) || first["extensions"]["code"] == "authz" || ["not authorized", "authentication error", "does not have access", "permission"].iter().any(|sign| lower.contains(sign)) {
+            return Err(Stop::Missing);
+        }
+        return Err(Stop::Failed(Thrown::error(message)));
+    }
+    Ok(body["data"]["viewer"].clone())
+}
+
+fn ask_account(ctx: &Ctx, resource_id: &str, account: &str, inside: &str) -> S {
+    Ok(ask(ctx, resource_id, format!("{{viewer{{accounts(filter:{{accountTag:\"{account}\"}}){{{inside}}}}}}}"))?["accounts"][0].clone())
+}
+
+/// A value for each day asked for, 0 where Cloudflare has none.
+fn by_day(span: &Span, found: &Value, fields: &[&str]) -> Value {
+    let mut sums: HashMap<&str, Vec<f64>> = HashMap::new();
+    for row in rows(found) {
+        let sum = sums.entry(row["dimensions"]["date"].as_str().unwrap_or_default()).or_insert_with(|| vec![0.0; fields.len()]);
+        for (at, field) in fields.iter().enumerate() {
+            sum[at] += number(&row["sum"][*field]);
+        }
+    }
+    span.days.iter().map(|date| {
+        let mut out = Map::from_iter([("date".to_owned(), json!(date))]);
+        for (at, field) in fields.iter().enumerate() {
+            out.insert((*field).to_owned(), json!(sums.get(date.as_str()).map_or(0.0, |sum| sum[at])));
+        }
+        Value::Object(out)
+    }).collect()
+}
+
+fn total(days: &Value, field: &str) -> f64 {
+    rows(days).map(|day| number(&day[field])).sum()
+}
+
+fn websites(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
+    let mut zones: Vec<(String, String)> = Vec::new();
+    for page in 1.. {
+        let req = Req { query: vec![("account.id".into(), account.into()), ("page".into(), page.to_string()), ("per_page".into(), "50".into())], ..Req::get("zones") };
+        let found = cf_api(ctx, resource_id, &req)?.unwrap_or(Value::Null);
+        let count = rows(&found).count();
+        zones.extend(rows(&found).map(|zone| (js::string(Some(&zone["id"])), js::string(Some(&zone["name"])))));
+        if count < 50 || page == 20 {
+            break;
+        }
+    }
+    let names: HashMap<&str, &str> = zones.iter().map(|(id, name)| (id.as_str(), name.as_str())).collect();
+    let (mut sites, mut days) = (Vec::new(), vec![(0.0, Map::new()); span.days.len()]);
+    let (mut visitors, mut before) = (0.0, (0.0, 0.0));
+    for some in zones.chunks(ZONES_AT_ONCE) {
+        let ids = json!(some.iter().map(|(id, _)| id).collect::<Vec<_>>());
+        let answer = ask(ctx, resource_id, format!(
+            "{{viewer{{zones(filter:{{zoneTag_in:{ids}}}){{zoneTag now:httpRequests1dGroups(limit:100,filter:{{{}}}){{dimensions{{date}} sum{{requests bytes responseStatusMap{{edgeResponseStatus requests}}}} uniq{{uniques}}}} before:httpRequests1dGroups(limit:100,filter:{{{}}}){{dimensions{{date}} sum{{requests}} uniq{{uniques}}}}}}}}}}",
+            span.dates(), span.dates_before()))?;
+        for zone in rows(&answer["zones"]) {
+            let Some(name) = zone["zoneTag"].as_str().and_then(|id| names.get(id)) else { continue };
+            let (mut requests, mut seen, mut bytes) = (0.0, 0.0, 0.0);
+            let mut codes: BTreeMap<u64, f64> = BTreeMap::new();
+            for row in rows(&zone["now"]) {
+                let count = number(&row["sum"]["requests"]);
+                requests += count;
+                seen += number(&row["uniq"]["uniques"]);
+                bytes += number(&row["sum"]["bytes"]);
+                if let Some(at) = span.days.iter().position(|date| row["dimensions"]["date"] == date.as_str()) {
+                    days[at].0 += count;
+                    days[at].1.insert((*name).to_owned(), json!(count));
+                }
+                for code in rows(&row["sum"]["responseStatusMap"]) {
+                    let status = code["edgeResponseStatus"].as_u64().unwrap_or(0);
+                    if status >= 500 {
+                        *codes.entry(status).or_default() += number(&code["requests"]);
+                    }
+                }
+            }
+            for row in rows(&zone["before"]) {
+                before.0 += number(&row["sum"]["requests"]);
+                before.1 += number(&row["uniq"]["uniques"]);
+            }
+            visitors += seen;
+            let mostly = codes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(code, _)| *code);
+            sites.push(json!({ "name": name, "requests": requests, "visitors": (seen / span.days.len() as f64).round(), "bytes": bytes, "failed": codes.values().sum::<f64>(), "mostly": mostly }));
+        }
+    }
+    sites.sort_by(|a, b| number(&b["requests"]).total_cmp(&number(&a["requests"])));
+    let a_day = |sum: f64| (sum / span.days.len() as f64).round();
+    let sum = |field: &str| sites.iter().map(|site| number(&site[field])).sum::<f64>();
+    Ok(json!({
+        "websites": zones.len(), "requests": sum("requests"), "failed": sum("failed"), "visitors": a_day(visitors),
+        "before": { "requests": before.0, "visitors": a_day(before.1) },
+        "days": span.days.iter().zip(&days).map(|(date, (requests, sites))| json!({ "date": date, "requests": requests, "sites": sites })).collect::<Vec<_>>(),
+        "sites": sites,
+    }))
+}
+
+fn workers(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
+    let found = ask_account(ctx, resource_id, account, &format!(
+        "days:workersInvocationsAdaptive(limit:1000,filter:{{{0}}}){{dimensions{{date}} sum{{requests errors}}}} names:workersInvocationsAdaptive(limit:{TOP},orderBy:[sum_requests_DESC],filter:{{{0}}}){{dimensions{{scriptName}} sum{{requests errors}} quantiles{{cpuTimeP50}}}} before:workersInvocationsAdaptive(limit:1000,filter:{{{1}}}){{dimensions{{date}} sum{{requests}}}}",
+        span.times(), span.times_before()))?;
+    let days = by_day(span, &found["days"], &["requests", "errors"]);
+    let names: Vec<Value> = rows(&found["names"]).map(|row| json!({
+        "name": row["dimensions"]["scriptName"], "requests": row["sum"]["requests"], "errors": row["sum"]["errors"],
+        // Microseconds at Cloudflare.
+        "cpuMs": number(&row["quantiles"]["cpuTimeP50"]) / 1000.0,
+    })).collect();
+    Ok(json!({ "requests": total(&days, "requests"), "errors": total(&days, "errors"), "days": days, "workers": names, "before": { "requests": rows(&found["before"]).map(|row| number(&row["sum"]["requests"])).sum::<f64>() } }))
+}
+
+/// What the buckets hold now, by the newest day Cloudflare has for each, and in all at the first day.
+fn r2(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
+    let yesterday = &span.days[span.days.len().saturating_sub(2)];
+    let storage = |from: &str, to: &str| format!("r2StorageAdaptiveGroups(limit:5000,orderBy:[date_DESC],filter:{{date_geq:\"{from}\",date_leq:\"{to}\"}}){{dimensions{{date bucketName}} max{{payloadSize metadataSize objectCount}}}}");
+    let found = match ask_account(ctx, resource_id, account, &format!("now:{} before:{}", storage(yesterday, span.last()), storage(span.first(), span.first()))) {
+        Err(Stop::Missing) => return r2_without_statistics(ctx, resource_id, account),
+        found => found?,
+    };
+    let bytes = |row: &Value| number(&row["max"]["payloadSize"]) + number(&row["max"]["metadataSize"]);
+    let mut buckets: BTreeMap<String, Value> = BTreeMap::new();
+    for row in rows(&found["now"]) {
+        // Newest first.
+        buckets.entry(js::string(Some(&row["dimensions"]["bucketName"]))).or_insert_with_key(|name| json!({ "name": name, "bytes": bytes(row), "files": row["max"]["objectCount"] }));
+    }
+    let mut buckets: Vec<Value> = buckets.into_values().collect();
+    buckets.sort_by(|a, b| number(&b["bytes"]).total_cmp(&number(&a["bytes"])));
+    let first = rows(&found["before"]).map(bytes).sum::<f64>();
+    Ok(json!({ "bytes": buckets.iter().map(|one| number(&one["bytes"])).sum::<f64>(), "count": buckets.len(), "buckets": buckets.into_iter().take(TOP).collect::<Vec<_>>(), "before": { "bytes": first } }))
+}
+
+/// The permission for R2 alone gives the sum of all buckets.
+fn r2_without_statistics(ctx: &Ctx, resource_id: &str, account: &str) -> S {
+    let found = cf_api(ctx, resource_id, &Req::get(format!("accounts/{account}/r2/metrics")))?.unwrap_or(Value::Null);
+    let mut bytes = 0.0;
+    for class in ["standard", "infrequentAccess"] {
+        for state in ["published", "uploaded"] {
+            let part = &found[class][state];
+            bytes += number(&part["payloadSize"]) + number(&part["metadataSize"]);
+        }
+    }
+    Ok(json!({ "bytes": bytes }))
+}
+
+fn d1(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
+    let found = ask_account(ctx, resource_id, account, &format!("days:d1AnalyticsAdaptiveGroups(limit:1000,filter:{{{}}}){{dimensions{{date}} sum{{rowsRead rowsWritten}}}}", span.dates()))?;
+    Ok(json!({ "days": by_day(span, &found["days"], &["rowsRead", "rowsWritten"]) }))
+}
+
+fn durable_objects(ctx: &Ctx, resource_id: &str, account: &str, span: &Span) -> S {
+    let found = ask_account(ctx, resource_id, account, &format!("days:durableObjectsInvocationsAdaptiveGroups(limit:1000,filter:{{{}}}){{dimensions{{date}} sum{{requests errors}}}}", span.dates()))?;
+    Ok(json!({ "days": by_day(span, &found["days"], &["requests", "errors"]) }))
+}
+
+fn account_of(ctx: &Ctx, resource_id: &str) -> T<String> {
+    let connection = op(ctx, "cloudServers.connection", json!({ "resourceId": resource_id }))?;
+    let id = connection["selectedAccountId"].as_str().unwrap_or_default();
+    // It goes into the question as it is.
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(Thrown::error("No Cloudflare account is selected."));
+    }
+    Ok(id.to_owned())
+}
+
+pub fn get_usage(ctx: &Ctx, params: Value) -> R {
+    let p = parse(&params, &[("resourceId", Kind::Str, true), ("section", Kind::Enum(SECTIONS), true), ("days", Kind::Unknown, false)])?;
+    let days = match p.get("days").filter(|days| !days.is_null()) {
+        None => 14,
+        Some(days) => days.as_u64().filter(|days| (2..=30).contains(days)).ok_or_else(|| MethodError::new("days is 2 to 30"))? as usize,
+    };
+    let resource_id = p["resourceId"].as_str().unwrap_or_default();
+    let (account, span) = (account_of(ctx, resource_id)?, Span::new(days));
+    let read = match p["section"].as_str().unwrap_or_default() {
+        "websites" => websites,
+        "workers" => workers,
+        "r2" => r2,
+        "d1" => d1,
+        _ => durable_objects,
+    };
+    match read(ctx, resource_id, &account, &span) {
+        Ok(found) => Ok(found),
+        Err(Stop::Missing) => Ok(json!({ "missing": true })),
+        Err(Stop::Failed(error)) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rp_applet_guest::testing::set_op_handler;
+    use std::{cell::RefCell, rc::Rc};
+
+    /// 2026-12-28, 10:00 UTC.
+    const NOW: f64 = 1_798_452_000_000.0;
+
+    /// Cloudflare: `rest` by path, and what GraphQL answers. Gives back the questions.
+    fn cloudflare(rest: &'static [(&'static str, Value)], graph: impl Fn(&str) -> (u16, Value) + 'static) -> Rc<RefCell<Vec<String>>> {
+        crate::TEST_NOW.with(|time| time.set(Some(NOW)));
+        let asked: Rc<RefCell<Vec<String>>> = Default::default();
+        let log = asked.clone();
+        set_op_handler(move |op, p| Ok(match op {
+            "cloudServers.connection" => json!({ "id": "conn", "selectedAccountId": "acc" }),
+            "http.requestAuthed" if p["path"] == "graphql" => {
+                let query = cf::json_parse(Some(&p["body"])).unwrap()["query"].as_str().unwrap().to_owned();
+                assert_eq!((p["method"].as_str(), query.starts_with("{viewer{")), (Some("POST"), true), "it only reads: {query}");
+                let (status, body) = graph(&query);
+                log.borrow_mut().push(query);
+                json!({ "status": status, "ok": status == 200, "headers": {}, "body": body.to_string() })
+            }
+            "http.requestAuthed" => {
+                let path = p["path"].as_str().unwrap();
+                let found = rest.iter().find(|(start, _)| path.starts_with(start)).map(|(_, value)| value.clone());
+                match found {
+                    Some(result) => json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": result }).to_string() }),
+                    None => json!({ "status": 403, "ok": false, "headers": {}, "body": json!({ "success": false, "errors": [{ "message": "Authentication error" }] }).to_string() }),
+                }
+            }
+            other => panic!("unexpected {other}"),
+        }));
+        asked
+    }
+
+    fn read(section: &str, days: u64) -> Value {
+        let ctx = Ctx { applet_id: crate::APPLET_ID.into(), resource_id: Some("C1".into()) };
+        get_usage(&ctx, json!({ "resourceId": "C1", "section": section, "days": days })).unwrap()
+    }
+
+    fn leaked(rest: Vec<(&'static str, Value)>) -> &'static [(&'static str, Value)] {
+        Box::leak(rest.into_boxed_slice())
+    }
+
+    #[test]
+    fn websites_are_added_up_and_the_failing_ones_say_why() {
+        let zones = leaked(vec![("zones", json!([{ "id": "z1", "name": "shop.test" }, { "id": "z2", "name": "blog.test" }]))]);
+        let asked = cloudflare(zones, |_| (200, json!({ "data": { "viewer": { "zones": [
+            { "zoneTag": "z2", "now": [{ "dimensions": { "date": "2026-12-28" }, "sum": { "requests": 10, "bytes": 5, "responseStatusMap": [{ "edgeResponseStatus": 200, "requests": 10 }] }, "uniq": { "uniques": 3 } }], "before": [] },
+            { "zoneTag": "z1", "now": [
+                { "dimensions": { "date": "2026-12-27" }, "sum": { "requests": 100, "bytes": 50, "responseStatusMap": [{ "edgeResponseStatus": 521, "requests": 30 }, { "edgeResponseStatus": 500, "requests": 2 }] }, "uniq": { "uniques": 9 } },
+                { "dimensions": { "date": "2026-12-28" }, "sum": { "requests": 40, "bytes": 1, "responseStatusMap": [] }, "uniq": { "uniques": 5 } }],
+              "before": [{ "dimensions": { "date": "2026-12-26" }, "sum": { "requests": 70 }, "uniq": { "uniques": 4 } }] },
+        ] } }, "errors": null })));
+        let found = read("websites", 2);
+        assert_eq!((&found["websites"], &found["requests"], &found["failed"], &found["visitors"]), (&json!(2), &json!(150.0), &json!(32.0), &json!(9.0)));
+        assert_eq!(found["before"], json!({ "requests": 70.0, "visitors": 2.0 }));
+        assert_eq!(found["sites"][0], json!({ "name": "shop.test", "requests": 140.0, "visitors": 7.0, "bytes": 51.0, "failed": 32.0, "mostly": 521 }));
+        assert!(found["sites"][1]["mostly"].is_null());
+        assert_eq!(found["days"], json!([{ "date": "2026-12-27", "requests": 100.0, "sites": { "shop.test": 100.0 } }, { "date": "2026-12-28", "requests": 50.0, "sites": { "blog.test": 10.0, "shop.test": 40.0 } }]));
+        assert!(asked.borrow()[0].contains("date_geq:\"2026-12-27\",date_leq:\"2026-12-28\"") && asked.borrow()[0].contains("date_geq:\"2026-12-25\",date_leq:\"2026-12-26\""));
+    }
+
+    #[test]
+    fn a_day_without_calls_is_nothing_and_not_left_out() {
+        cloudflare(&[], |_| (200, json!({ "data": { "viewer": { "accounts": [{
+            "days": [{ "dimensions": { "date": "2026-12-28" }, "sum": { "requests": 8, "errors": 1 } }],
+            "names": [{ "dimensions": { "scriptName": "api" }, "sum": { "requests": 8, "errors": 1 }, "quantiles": { "cpuTimeP50": 4595 } }],
+            "before": [{ "dimensions": { "date": "2026-12-25" }, "sum": { "requests": 4 } }],
+        }] } } })));
+        let found = read("workers", 3);
+        assert_eq!(found["days"], json!([{ "date": "2026-12-26", "requests": 0.0, "errors": 0.0 }, { "date": "2026-12-27", "requests": 0.0, "errors": 0.0 }, { "date": "2026-12-28", "requests": 8.0, "errors": 1.0 }]));
+        assert_eq!((&found["workers"][0]["cpuMs"], &found["before"]["requests"]), (&json!(4.595), &json!(4.0)));
+    }
+
+    #[test]
+    fn buckets_show_their_newest_day_largest_first() {
+        let row = |date: &str, name: &str, bytes: u64| json!({ "dimensions": { "date": date, "bucketName": name }, "max": { "payloadSize": bytes, "metadataSize": 1, "objectCount": 2 } });
+        let answer = json!({ "data": { "viewer": { "accounts": [{ "now": [row("2026-12-28", "a", 9), row("2026-12-28", "b", 99), row("2026-12-27", "a", 5000)], "before": [row("2026-12-15", "a", 1)] }] } } });
+        cloudflare(&[], move |_| (200, answer.clone()));
+        let found = read("r2", 14);
+        assert_eq!((&found["bytes"], &found["count"], &found["before"]["bytes"]), (&json!(110.0), &json!(2), &json!(2.0)));
+        assert_eq!(found["buckets"], json!([{ "name": "b", "bytes": 100.0, "files": 2 }, { "name": "a", "bytes": 10.0, "files": 2 }]));
+    }
+
+    #[test]
+    fn without_the_permission_it_says_so_and_another_failure_stays_one() {
+        let refused = |_: &str| (200, json!({ "data": null, "errors": [{ "message": "not authorized for that account", "extensions": { "code": "authz" } }] }));
+        cloudflare(&[], refused);
+        for section in ["workers", "d1", "durableObjects", "websites", "r2"] {
+            assert_eq!(read(section, 14), json!({ "missing": true }), "{section}");
+        }
+        // The permission for R2 alone still gives the sum.
+        cloudflare(leaked(vec![("accounts/acc/r2/metrics", json!({ "standard": { "published": { "payloadSize": 10, "metadataSize": 2, "objects": 3 } } }))]), refused);
+        assert_eq!(read("r2", 14), json!({ "bytes": 12.0 }));
+        cloudflare(&[], |_| (200, json!({ "data": null, "errors": [{ "message": "query time range is too large" }] })));
+        let ctx = Ctx { applet_id: crate::APPLET_ID.into(), resource_id: Some("C1".into()) };
+        assert!(get_usage(&ctx, json!({ "resourceId": "C1", "section": "d1" })).unwrap_err().message.contains("too large"));
+        for days in [json!(1), json!(31), json!("14")] {
+            assert!(get_usage(&ctx, json!({ "resourceId": "C1", "section": "d1", "days": days })).is_err());
+        }
+    }
+}

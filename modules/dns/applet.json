@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-dns",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "name": "Cloudflare DNS",
   "author": "RightPlace Team",
   "icon": "Globe",
@@ -14,7 +14,6 @@
   "category": "Infrastructure",
   "description": "Zones, DNS records, zone settings, cache purge, development mode.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for zones + DNS. List/sync zones, CRUD DNS records, read/update zone settings, purge cache, toggle development mode. All calls use the parent Cloudflare resource's token.",
-  "maturity": "beta",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "dns",
   "subLabel": "DNS",

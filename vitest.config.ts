@@ -10,6 +10,8 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
     alias: {
       "@/lib/utils": path.resolve(__dirname, "../../rightplace-project/packages/smart-table/src/lib/utils.ts"),
+      // Asked for by the linked packages too.
+      "@rightplace/ui": path.join(modules, "@rightplace/ui"),
       react: path.join(modules, "react"),
       "react-dom": path.join(modules, "react-dom"),
     },

@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-security",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "name": "Cloudflare Zero Trust",
   "author": "RightPlace Team",
   "icon": "Shield",
@@ -14,7 +14,6 @@
   "category": "Infrastructure",
   "description": "Zero Trust Access: applications, policies, service tokens.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for Zero Trust Access: CRUD Access applications and their policies, list service tokens. Account-scoped via the parent Cloudflare resource.",
-  "maturity": "beta",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "security",
   "subLabel": "Zero Trust",

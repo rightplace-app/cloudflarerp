@@ -23,6 +23,7 @@ export const mount = defineApplet({
   resourceTypes: ["cloudflare"],
   render: ({ ctx, tabPath }) => {
     if (tabPath === "settings" || tabPath === "agent") return null;
+    if (tabPath === "account") return createElement(CloudflareCorePage, { ctx, settings: true });
     if (tabPath === "deletion") return createElement(DeletionSettings, { ctx });
     return createElement(CloudflareFrame, { ctx, slug: "cloudflare-core", children: createElement(CloudflareCorePage, { ctx }) });
   },

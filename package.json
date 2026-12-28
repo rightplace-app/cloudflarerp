@@ -9,13 +9,15 @@
   },
   "dependencies": {
     "@rightplace/applet-sdk": "link:../../rightplace-project/apps/rightplace-applet-sdk",
+    "@rightplace/dashboard-layout": "link:../../rightplace-project/packages/dashboard-layout",
     "@rightplace/db-table": "link:../../rightplace-project/packages/db-table",
     "@rightplace/file-navigator": "link:../../rightplace-project/packages/file-navigator",
     "@rightplace/smart-table": "link:../../rightplace-project/packages/smart-table",
     "@rightplace/ui": "link:../../rightplace-project/packages/ui",
     "lucide-react": "0.563.0",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "recharts": "3.7.0"
   },
   "devDependencies": {
     "@rightplace/applet-build": "link:../../rightplace-project/apps/rightplace-applet-build",
@@ -27,7 +29,8 @@
     "jsdom": "25.0.1",
     "typescript": "5.9.3",
     "vite": "5.4.21",
-    "vitest": "2.1.9"
+    "vitest": "2.1.9",
+    "zod": "3.25.76"
   },
   "pnpm": {
     "overrides": {

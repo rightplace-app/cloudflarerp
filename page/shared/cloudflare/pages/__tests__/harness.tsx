@@ -33,7 +33,7 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
     signal: new AbortController().signal,
     methods,
     sdk: {
-      resource: { getConfig: async () => { throw new Error("does not own resource_type 'cloudflare'"); } },
+      resource: { getConfig: async () => { if (answers.getConfig) return answers.getConfig({}); throw new Error("does not own resource_type 'cloudflare'"); } },
       drops: { on: (heard: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void) => { drops.add(heard); return () => drops.delete(heard); } },
       cloudServers: { connection: async () => ({ id: "acc", revision: 1, selectedAccountId: "a1" }) },
       workspaces: {

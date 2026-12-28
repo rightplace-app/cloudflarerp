@@ -56,7 +56,7 @@ fn zone() -> (&'static str, Value) {
 fn every_method_that_deletes_or_changes_asks_and_no_other() {
     const FREE: &[&str] = &[
         // They only read, or read Cloudflare into this Applet's own copy.
-        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
+        "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "syncZones", "listZones", "getZone", "getZoneSettings", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
         "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
@@ -95,7 +95,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (30, 56, 1));
+    assert_eq!((asking, free, checks), (30, 57, 1));
 }
 
 #[test]

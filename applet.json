@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -28,7 +28,6 @@
   "category": "Infrastructure",
   "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
   "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
-  "maturity": "beta",
   "resourceTypes": [
     "cloudflare"
   ],
@@ -75,6 +74,11 @@
     },
     {
       "id": "settings"
+    },
+    {
+      "id": "account",
+      "label": "Account",
+      "mountApplet": true
     },
     {
       "id": "deletion",
@@ -407,6 +411,49 @@
         ],
         "additionalProperties": false
       },
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-core.getUsage",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "What the account did in the last days, one section a call: websites (requests, visitors, failed requests with the usual error code, per day and per site), workers (requests, errors, CPU time), r2 (bytes per bucket), d1 (rows read and written a day), durableObjects (requests and errors a day). `before` holds the same number of days before. `{missing: true}`: the connection may not read statistics.",
+      "handler": "backend",
+      "timeoutMs": 60000,
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "websites",
+              "workers",
+              "r2",
+              "d1",
+              "durableObjects"
+            ]
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 30,
+            "description": "14 when not given."
+          }
+        },
+        "required": [
+          "resourceId",
+          "section"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
       "tags": [
         "safety:read-only",
         "kind:getter"
@@ -768,6 +815,7 @@
     "@rightplace/cloudflare-core.setAccount",
     "@rightplace/cloudflare-core.scanCapabilities",
     "@rightplace/cloudflare-core.apiRequest",
+    "@rightplace/cloudflare-core.getUsage",
     "@rightplace/cloudflare-core.getDeletionSetting",
     "@rightplace/cloudflare-core.setDeletionSetting"
   ],

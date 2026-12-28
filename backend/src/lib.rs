@@ -16,6 +16,8 @@
 
 mod approval;
 mod uploads;
+mod usage;
+use usage::get_usage;
 use uploads::{discard_uploads, prepare_uploads, upload_lent, upload_prepared};
 mod cf;
 mod deletion;
@@ -41,6 +43,7 @@ rp_applet_guest::methods! {
     listAccounts => list_accounts,
     setAccount => set_account,
     scanCapabilities => scan_capabilities_method,
+    getUsage => get_usage,
     getDeletionSetting => get_deletion_setting,
     setDeletionSetting => set_deletion_setting,
     getCapabilities => get_capabilities,
