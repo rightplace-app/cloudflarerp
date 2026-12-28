@@ -17,6 +17,7 @@ import { DASH, dateColumn, formatDate, numberColumn, pickColumn, textColumn } fr
 import { useCfDetail, useCfList, type CfList } from "../../cloudflare/components/useCfData.js";
 import { useAsyncAction, useCfMethods, type CfMethods } from "../../cloudflare/components/useCfMethods.js";
 import { useDraft, useDraftGuard, type DraftGuard } from "../../cloudflare/components/useDraftGuard.js";
+import { R2Files } from "./R2Files.js";
 import { useStorageNav } from "../../cloudflare/components/useStorageMenu.js";
 import { STORAGE_SECTIONS, type StorageSection } from "../../cloudflare/lib/cloudflare-host-sidebar.js";
 import { cfErrorMessage } from "../../cloudflare/lib/formatError.js";
@@ -86,7 +87,8 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
   const { draft, discardModal } = useDraftGuard();
   const { place, asked, go: goTo, follow, publish, setGuard } = useStorageNav();
   const { section, item, label: itemLabel = item ?? "" } = place;
-  // A database and a namespace open as pages of their own; a bucket and a config in the drawer.
+  // A bucket, a database and a namespace open as pages of their own; a config in the drawer.
+  const bucket = section === "r2" ? item : undefined;
   const d1Db = useMemo(() => (section === "d1" && item !== undefined ? { uuid: item, name: itemLabel } : null), [section, item, itemLabel]);
   const kvNs = useMemo(() => (section === "kv" && item !== undefined ? { id: item, title: itemLabel } : null), [section, item, itemLabel]);
   // What was asked for, not what the drawer shows since.
@@ -182,6 +184,8 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
       <CfPageBar bem={BEM}>
         {d1Db ? (
           <CfCrumb bem={BEM} back="Databases" title={d1Db.name} onBack={() => goTo({ section: "d1" })} />
+        ) : bucket !== undefined ? (
+          <CfCrumb bem={BEM} back="Buckets" title={bucket} onBack={() => goTo({ section: "r2" })} />
         ) : kvNs ? (
           <CfCrumb bem={BEM} back="Namespaces" title={kvNs.title} onBack={() => goTo({ section: "kv" })} />
         ) : (
@@ -190,15 +194,17 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
       </CfPageBar>
 
       <div className={`${BEM}__content min-h-0 flex-1 overflow-hidden`}>
-        <CapabilityGate ctx={ctx} area={area} label={areaLabel} error={error ?? (d1Db ? null : listed.error)}>
-          {section === "r2" && (
+        <CapabilityGate ctx={ctx} area={area} label={areaLabel} error={error ?? (d1Db || bucket !== undefined ? null : listed.error)}>
+          {bucket !== undefined && (
+            <R2Files key={bucket} ctx={ctx} resourceId={resourceId} call={call} bucket={bucket} busy={busy} runAction={runAction} guard={draft} clearError={clearError} />
+          )}
+          {section === "r2" && bucket === undefined && (
             <CfRecordsView<CfR2Bucket>
               {...shared}
               bem={`${BEM}__buckets`}
               rpType="cloudflare.bucket"
               storageKey="table:buckets"
-              request={request}
-              onShown={follow}
+              child={{ label: "Files", open: (b) => goTo({ section: "r2", item: b.name, label: b.name }) }}
               viewLabel="All buckets"
               icon={Archive}
               list={buckets}
@@ -211,6 +217,11 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
               remove={(b) => removal(`bucket ${b.name}`, "deleteBucket", { name: b.name }, buckets.reload)}
               renderDetail={(b, { askRemove }) => (
                 <CfDetails>
+                  <CfSection>
+                    <Button size="sm" className={`${BEM}__open-files gap-1.5`} onClick={() => goTo({ section: "r2", item: b.name, label: b.name })}>
+                      <ListTree size={14} /> Files
+                    </Button>
+                  </CfSection>
                   <CfSection title="Bucket" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
                     <CfFacts facts={[["Created", formatDate(b.creation_date)], ["Location", b.location ?? "auto"], ["Storage class", b.storage_class]]} />
                   </CfSection>

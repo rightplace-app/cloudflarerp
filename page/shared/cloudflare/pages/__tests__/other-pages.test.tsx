@@ -252,6 +252,14 @@ describe("Storage", () => {
     listBuckets: () => [{ name: "media", creation_date: "2026-10-01T00:00:00Z" }],
     createBucket: () => ({}),
     deleteBucket: () => ({}),
+    listObjects: ({ prefix }) => (prefix === "2026/"
+      ? { objects: [{ key: "2026/", size: 0 }, { key: "2026/a b.png", size: 2048, contentType: "image/png" }], folders: [] }
+      : { objects: [{ key: "logo.svg", size: 900, contentType: "image/svg+xml" }], folders: ["2026/"] }),
+    listBucketAddresses: () => ({ addresses: [{ url: "https://pub-1.r2.dev", kind: "trial", ready: true }, { url: "https://files.example.com", kind: "domain", ready: true }] }),
+    deleteObjects: ({ keys }) => ({ deleted: keys, failed: [] }),
+    prepareUploads: () => ({ files: [{ artifactId: "x1", name: "new.pdf", bytes: 5 }, { artifactId: "x2", name: "logo.svg", bytes: 6 }], refused: [{ name: "film.mov", message: "Larger than 100 MB" }] }),
+    uploadPrepared: () => ({}),
+    discardUploads: () => ({ ok: true }),
     listD1Databases: () => [{ uuid: "d1", name: "shop", num_tables: 4, file_size: 40960 }],
     createD1Database: () => ({}),
     deleteD1Database: () => ({}),
@@ -406,13 +414,13 @@ describe("Storage", () => {
     expect(page.sidebar.opened).toEqual([]); // the same page, no other tab
   });
 
-  it("opens a bucket in the drawer and a database's tables from the sidebar", async () => {
+  it("opens a bucket's files and a database's tables from the sidebar", async () => {
     await open();
     await page.settle(80);
     await expand("r2", "d1");
     expect(storageMenu().content.items.map((row) => row.children?.map((child) => child.label))).toEqual([["media"], ["shop"], undefined, undefined]);
     await choose("r2:media");
-    expect(page.title()).toBe("media");
+    expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
     expect(storageMenu().content.selected).toEqual(["r2:media"]);
     await choose("d1:d1");
     expect(page.container.querySelector(".d1-editor")!.textContent).toBe("D1: shop");
@@ -422,12 +430,9 @@ describe("Storage", () => {
     expect(page.drawer()).toBeNull();
   });
 
-  it("follows the drawer, shows a list that could not be read, and asks before unsaved text is left", async () => {
+  it("shows a list that could not be read, and asks before unsaved text is left", async () => {
     page = await openPage(Storage, "cloudflare-storage", { ...answers, listBuckets: () => [{ name: "media" }, { name: "logs" }], listHyperdriveConfigs: () => { throw new Error("Authentication error"); } });
     await expand("r2", "hyperdrive");
-    await page.press("Open", page.row("logs"));
-    await page.settle(80);
-    expect(storageMenu().content.selected).toEqual(["r2:logs"]);
     expect(storageMenu().content.items[3].children?.map((child) => child.label)).toEqual(["Could not be read"]);
     await page.press("New bucket");
     await page.type(inputs()[0], "half");
@@ -457,5 +462,69 @@ describe("Storage", () => {
       resourceId: "R1", tabPath: "/tab/applet/@rightplace/cloudflare-storage/R1",
       seed: { storageMenu: { expanded: ["r2"], children: { r2: [{ id: "media", label: "media" }] } }, place: { section: "r2", item: "media", label: "media" } },
     }]);
+  });
+
+  describe("the files of a bucket", () => {
+    const openFiles = async (more: Answers = {}) => {
+      page = await openPage(Storage, "cloudflare-storage", { ...answers, ...more });
+      await page.press("Files", page.row("media"));
+      await page.settle(200);
+    };
+
+    it("goes into a folder and back, shows a file's address, and deletes it after asking", async () => {
+      await openFiles();
+      expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
+      expect(page.has("Delete", page.row("2026/"))).toBe(false);
+      await page.click(page.row("2026/").querySelector("td"));
+      expect(page.last("listObjects")).toEqual({ bucket: "media", prefix: "2026/" });
+      expect(page.rowIds()).toEqual(["2026/a b.png"]); // not the empty object that stands for the folder
+      await page.press("Open", page.row("2026/a b.png"));
+      expect(page.drawer()!.textContent).toContain("https://files.example.com/2026/a%20b.png");
+      expect(page.drawer()!.textContent).toContain("2.0 KB");
+      await page.press("Delete", page.row("2026/a b.png"));
+      await confirm();
+      expect(page.last("deleteObjects")).toEqual({ bucket: "media", keys: ["2026/a b.png"] });
+      await page.press("media");
+      expect(page.rowIds()).toEqual(["2026/", "logo.svg"]);
+    });
+
+    const uploads = () => page.calls.filter((c) => c.method === "uploadPrepared").map((c) => c.params);
+    it("uploads dropped files one by one, asks before it replaces, and names what was refused", async () => {
+      await openFiles();
+      await page.drop("DROP", ["new.pdf", "logo.svg", "film.mov"]);
+      expect(page.calls.find((c) => c.method === "prepareUploads")).toMatchObject({ params: { receiptId: "DROP" }, options: { fileSources: [{ kind: "native-drop", receiptId: "DROP" }] } });
+      const ask = document.querySelector(".comp-cloudflare-r2-replace")!;
+      expect(ask.querySelector("ul")!.textContent).toBe("logo.svg");
+      expect(uploads()).toEqual([]);
+      await page.press("Replace", ask);
+      expect(uploads()).toEqual([
+        { bucket: "media", key: "new.pdf", contentType: "application/pdf", artifactId: "x1", bytes: 5 },
+        { bucket: "media", key: "logo.svg", contentType: "image/svg+xml", artifactId: "x2", bytes: 6 },
+      ]);
+      expect(page.container.textContent).toContain("2 files uploaded");
+      expect(page.container.textContent).toContain("film.mov: Larger than 100 MB");
+      expect(page.has("Copy 2 addresses")).toBe(true);
+    });
+
+    it("can leave out what is there, or let go of everything", async () => {
+      await openFiles();
+      await page.press("Upload");
+      await page.press("Upload only the other 1");
+      expect(uploads().map((u) => u.key)).toEqual(["new.pdf"]);
+      expect(page.last("discardUploads")).toEqual({ artifactIds: ["x2"] });
+      await page.press("Upload");
+      await page.press("Cancel", document.querySelector(".comp-cloudflare-r2-replace")!);
+      expect(page.last("discardUploads")).toEqual({ artifactIds: ["x1", "x2"] });
+      expect(uploads()).toHaveLength(1);
+    });
+
+    it("goes on after a file that failed, and does nothing when the picker is closed or a folder is dropped", async () => {
+      await openFiles({ prepareUploads: () => ({ files: [{ artifactId: "a", name: "a.txt", bytes: 1 }, { artifactId: "b", name: "b.txt", bytes: 1 }], refused: [] }), uploadPrepared: ({ key }) => { if (key === "a.txt") throw new Error("Quota exceeded"); return {}; } });
+      await page.press("Upload");
+      expect(page.container.textContent).toContain("1 file uploaded");
+      expect(page.container.textContent).toContain("a.txt: Quota exceeded");
+      await page.drop("D2", [], ["photos"]);
+      expect(page.container.textContent).toContain("Folders cannot be uploaded yet");
+    });
   });
 });

@@ -12,16 +12,17 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
   globalThis.CSS ??= { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } as never;
   Element.prototype.scrollIntoView ??= () => {};
-  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const calls: Array<{ method: string; params: Record<string, unknown>; options?: unknown }> = [];
   const listeners = new Set<() => void>();
+  const drops = new Set<(drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void>();
   const sidebar = { model: null as SidebarModel | null, onAction: new Set<(action: SidebarAction) => void>(), opened: [] as Array<{ resourceId: string; tabPath?: string; seed?: unknown }> };
   const methods = new Proxy({}, {
-    get: (_, name: string) => async (params: Record<string, unknown>) => {
+    get: (_, name: string) => async (params: Record<string, unknown>, options?: unknown) => {
       const method = name.replace(`@rightplace/${slug}.`, "");
       const { resourceId, ...rest } = params;
       if (resourceId !== resource) throw new Error("wrong resource");
       if (name === "@rightplace/cloudflare-core.getCapabilities") return (answers.getCapabilities ?? (() => ({ capabilities: {} })))(rest);
-      calls.push({ method, params: rest });
+      calls.push({ method, params: rest, ...(options !== undefined && { options }) });
       const answer = answers[method];
       if (!answer) throw new Error(`no answer for ${name}`);
       return structuredClone(await answer(rest));
@@ -33,6 +34,7 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
     methods,
     sdk: {
       resource: { getConfig: async () => { throw new Error("does not own resource_type 'cloudflare'"); } },
+      drops: { on: (heard: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void) => { drops.add(heard); return () => drops.delete(heard); } },
       cloudServers: { connection: async () => ({ id: "acc", revision: 1, selectedAccountId: "a1" }) },
       workspaces: {
         takeSeed: async () => seed,
@@ -61,6 +63,11 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
   const page = {
     /** What the left sidebar shows, and what the page asked RightPlace to open. */
     sidebar,
+    /** Files from the desktop fall on the page. */
+    drop: async (receiptId: string, names: string[], directoryNames: string[] = []) => {
+      await act(async () => drops.forEach((heard) => heard({ receiptId, names, directoryNames })));
+      await settle(40);
+    },
     /** The user does something in the left sidebar. */
     menu: async (action: SidebarAction) => {
       await act(async () => sidebar.onAction.forEach((heard) => heard(action)));

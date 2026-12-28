@@ -3,7 +3,7 @@
 // menu stays while the user moves between them. Pure: `CloudflareFrame` owns the state.
 //
 // Storage is one module with four menus of its own: R2, D1, KV and Hyperdrive. R2, D1 and
-// Hyperdrive open to their buckets, databases and configs; KV has too many keys and namespaces for that.
+// Hyperdrive open to their buckets, databases and configs; KV has too many for that. A bucket opens its files.
 
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
 

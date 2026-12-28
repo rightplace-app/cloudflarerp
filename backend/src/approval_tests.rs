@@ -58,6 +58,8 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
         "createBucket", "createD1Database", "createKvNamespace", "createHyperdriveConfig", "createTunnel", "createQueue",
         // Sends a file another Applet lends for the length of its call: run later, the file is gone.
         "putObject",
+        // They read a bucket, or only touch copies on this computer of files the person picks.
+        "listObjects", "prepareUploads", "discardUploads",
     ];
     let mut names = vec!["../applet.json".to_owned()];
     names.extend(std::fs::read_dir("../modules").unwrap().map(|entry| format!("{}/applet.json", entry.unwrap().path().display())));
@@ -88,7 +90,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (28, 48, 1));
+    assert_eq!((asking, free, checks), (29, 51, 1));
 }
 
 #[test]

@@ -630,6 +630,12 @@ fn storage(verb: &str, call: &Call) -> Q {
             let keys: Vec<String> = call.params["keys"].as_array().into_iter().flatten().map(plain).collect();
             Ok(Ask { action: format!("delete files {bucket}"), label: format!("Delete files from R2 bucket {bucket}"), title: format!("Delete {} from R2 bucket {bucket}", count(keys.len(), "file")), ..deletion("file", String::new(), keys.iter().flat_map(|key| lines(key)).collect(), FOR_GOOD, &Now::Unread) })
         }
+        "uploadPrepared" => {
+            let (bucket, key) = (call.text("bucket")?, call.text("key")?);
+            let title = format!("Upload {key} to R2 bucket {bucket}");
+            let ask = Ask { action: format!("upload files {bucket}"), label: format!("Upload files to R2 bucket {bucket}"), title, items: vec![], warning: Some("A file already at this place is replaced. Its old content is lost.".into()), seen: Value::Null, hour: None };
+            Ok(ask)
+        }
         "deleteD1Database" => {
             let id = call.id("databaseId")?;
             let now = call.read_in_account(&format!("d1/database/{id}"), "D1 database")?;
@@ -830,7 +836,7 @@ fn question(call: &Call, method: &str) -> Q {
         ("dns", "updateZoneSetting") => zone_setting(call),
         ("dns", "purgeCache") => purge(call),
         ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),
-        ("storage", "deleteBucket" | "deleteObjects" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
+        ("storage", "deleteBucket" | "deleteObjects" | "uploadPrepared" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
         ("tunnels", "updateTunnelConfig" | "deleteTunnel") => tunnel(verb, call),
         ("workers", "putWorkerSecret" | "deleteWorkerSecret" | "deleteQueue") => worker(verb, call),
         // A marked method that is not here is a mistake of ours: it must not run unseen.

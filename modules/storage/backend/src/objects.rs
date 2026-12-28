@@ -1,5 +1,5 @@
 //! Files in an R2 bucket: uploaded with the connection the user already has, so no key is made.
-use crate::cf::{acct_path, cf_api, enc, log_activity, plain_path, str_param, Req, R};
+use crate::cf::{acct_path, cf_api, cf_api_page, enc, log_activity, plain_path, str_param, Req, R};
 use crate::APPLET_ID;
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
@@ -37,16 +37,28 @@ pub fn put_object(ctx: &Ctx, params: Value) -> R {
     let (lease, upload, content_type) = (str_param(&params, "leaseId")?, str_param(&params, "upload")?, str_param(&params, "contentType")?);
     let path = object_path(ctx, &resource_id, &bucket, &key)?;
     plain_path(&path)?;
-    let name = key.rsplit('/').next().unwrap_or("file");
-    let staged = ctx.op("files.stageUpload", with_identity(&resource_id, json!({ "leaseId": lease, "operationId": format!("r2:{upload}"), "fileName": name })))?;
-    let artifact = staged["artifactId"].clone();
+    let staged = stage(ctx, &resource_id, &lease, &format!("r2:{upload}"), key.rsplit('/').next().unwrap_or("file"))?;
+    send(ctx, &resource_id, &bucket, &key, &path, &content_type, &staged)
+}
+
+fn stage(ctx: &Ctx, resource_id: &str, lease: &str, operation: &str, name: &str) -> R {
+    Ok(ctx.op("files.stageUpload", with_identity(resource_id, json!({ "leaseId": lease, "operationId": operation, "fileName": name })))?)
+}
+
+fn release(ctx: &Ctx, artifact: &Value) {
+    let _ = ctx.op("files.releaseArtifact", json!({ "artifactId": artifact }));
+}
+
+/// Sends a staged file and lets go of it.
+fn send(ctx: &Ctx, resource_id: &str, bucket: &str, key: &str, path: &str, content_type: &str, staged: &Value) -> R {
+    let artifact = &staged["artifactId"];
     let sent = if staged["byteLength"].as_u64().unwrap_or(0) > LARGEST {
         Err(MethodError::coded("too_large", "Cloudflare takes files up to 100 MB this way"))
     } else {
-        ctx.op("http.requestAuthedArtifact", with_identity(&resource_id, json!({ "method": "PUT", "path": path, "headers": { "Content-Type": content_type }, "artifactId": artifact, "timeout": 300_000 }))).map_err(MethodError::from)
+        ctx.op("http.requestAuthedArtifact", with_identity(resource_id, json!({ "method": "PUT", "path": path, "headers": { "Content-Type": content_type }, "artifactId": artifact, "timeout": 300_000 }))).map_err(MethodError::from)
     };
     // It has done its work, or the next attempt brings it again.
-    let _ = ctx.op("files.releaseArtifact", json!({ "artifactId": artifact }));
+    release(ctx, artifact);
     let answer = sent?;
     let status = answer["status"].as_u64().unwrap_or(0);
     let said: Value = serde_json::from_str(answer["body"].as_str().unwrap_or_default()).unwrap_or(Value::Null);
@@ -55,8 +67,72 @@ pub fn put_object(ctx: &Ctx, params: Value) -> R {
         let code = match status { 401 | 403 => "sign_in_required", 404 => "bucket_not_found", 429 | 500..=599 => "try_later", _ => "refused" };
         return Err(MethodError::coded(code, message));
     }
-    log_activity(ctx, &resource_id, &format!("Uploaded {key} to R2 bucket {bucket}"));
+    log_activity(ctx, resource_id, &format!("Uploaded {key} to R2 bucket {bucket}"));
     Ok(json!({ "key": key, "bytes": staged["byteLength"] }))
+}
+
+/// The files the person dropped on the page or picks now, copied for sending: `{files: [{artifactId, name, bytes}], refused: [{name,
+/// message}]}`. Each is sent by its own call, so the page can show how far it is.
+pub fn prepare_uploads(ctx: &Ctx, params: Value) -> R {
+    let resource_id = str_param(&params, "resourceId")?;
+    let upload = str_param(&params, "upload")?;
+    let chosen = match params["receiptId"].as_str() {
+        Some(receipt) => ctx.op("localFs.claimDrop", json!({ "receiptId": receipt }))?,
+        None => ctx.op("localFs.pickFiles", json!({ "title": "Upload to R2" }))?,
+    };
+    let list = if chosen.is_array() { &chosen } else { &chosen["files"] };
+    let (mut files, mut refused) = (vec![], vec![]);
+    for (n, file) in list.as_array().into_iter().flatten().enumerate() {
+        let name = file["name"].as_str().or_else(|| file["path"].as_str()).unwrap_or("file").rsplit(['/', '\\']).next().unwrap_or("file").to_owned();
+        match stage(ctx, &resource_id, file["leaseId"].as_str().unwrap_or_default(), &format!("r2:{upload}:{n}"), &name) {
+            Ok(staged) if staged["byteLength"].as_u64().unwrap_or(0) > LARGEST => {
+                release(ctx, &staged["artifactId"]);
+                refused.push(json!({ "name": name, "message": "Larger than 100 MB, the most Cloudflare takes this way" }));
+            }
+            Ok(staged) => files.push(json!({ "artifactId": staged["artifactId"], "name": name, "bytes": staged["byteLength"] })),
+            Err(error) => refused.push(json!({ "name": name, "message": error.message })),
+        }
+    }
+    Ok(json!({ "files": files, "refused": refused }))
+}
+
+/// Sends one prepared file.
+pub fn upload_prepared(ctx: &Ctx, params: Value) -> R {
+    let resource_id = str_param(&params, "resourceId")?;
+    let (bucket, key) = (str_param(&params, "bucket")?, str_param(&params, "key")?);
+    let (artifact, content_type) = (str_param(&params, "artifactId")?, str_param(&params, "contentType")?);
+    let path = object_path(ctx, &resource_id, &bucket, &key)?;
+    plain_path(&path)?;
+    send(ctx, &resource_id, &bucket, &key, &path, &content_type, &json!({ "artifactId": artifact, "byteLength": params["bytes"] }))
+}
+
+/// Lets go of prepared files that are not sent after all.
+pub fn discard_uploads(ctx: &Ctx, params: Value) -> R {
+    for artifact in params["artifactIds"].as_array().into_iter().flatten() {
+        release(ctx, artifact);
+    }
+    Ok(json!({ "ok": true }))
+}
+
+/// One folder of a bucket, 1000 entries at a time: `{objects, folders, cursor?}`. A folder is what stands before the next slash.
+pub fn list_objects(ctx: &Ctx, params: Value) -> R {
+    let resource_id = str_param(&params, "resourceId")?;
+    let path = acct_path(ctx, &resource_id, &format!("r2/buckets/{}/objects", enc(&str_param(&params, "bucket")?)))?;
+    let mut req = Req::get(path).query("per_page", 1000).query("delimiter", "/");
+    for field in ["prefix", "cursor"] {
+        if let Some(value) = params[field].as_str().filter(|value| !value.is_empty()) {
+            req = req.query(field, value);
+        }
+    }
+    let (found, info) = cf_api_page(ctx, &resource_id, &req)?;
+    let objects: Vec<Value> = found.as_array().into_iter().flatten().map(|one| json!({
+        "key": one["key"], "size": one["size"], "modified": one["last_modified"], "contentType": one["http_metadata"]["contentType"], "storageClass": one["storage_class"],
+    })).collect();
+    let mut out = json!({ "objects": objects, "folders": if info["delimited"].is_array() { info["delimited"].clone() } else { json!([]) } });
+    if let Some(cursor) = info["cursor"].as_str().filter(|cursor| !cursor.is_empty() && info["is_truncated"] != json!(false)) {
+        out["cursor"] = json!(cursor);
+    }
+    Ok(out)
 }
 
 /// Takes files away. One that is not there is no failure.
@@ -190,5 +266,49 @@ mod tests {
         assert!(delete_objects(&ctx(), json!({ "resourceId": "C1", "bucket": "site", "keys": ["a", "../b"] })).is_err());
         assert_eq!(list_bucket_addresses(&ctx(), json!({ "resourceId": "C1", "bucket": "site" })).unwrap()["addresses"], json!([
             { "url": "https://files.acme.test", "kind": "domain", "ready": true }, { "url": "https://new.acme.test", "kind": "domain", "ready": false }, { "url": "https://pub-1.r2.dev", "kind": "trial", "ready": true }]));
+    }
+
+    #[test]
+    fn dropped_files_are_prepared_sent_one_by_one_or_let_go() {
+        let done: Rc<RefCell<Vec<String>>> = Default::default();
+        let log = done.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "localFs.claimDrop" => json!([{ "leaseId": "10", "name": "a b.png" }, { "leaseId": (LARGEST + 1).to_string(), "path": "/x/film.mov" }]),
+                "localFs.pickFiles" => Value::Null,
+                "files.stageUpload" => json!({ "artifactId": p["operationId"], "byteLength": p["leaseId"].as_str().unwrap().parse::<u64>().unwrap() }),
+                "files.releaseArtifact" => { log.borrow_mut().push(format!("release {}", p["artifactId"].as_str().unwrap())); Value::Null }
+                "http.requestAuthedArtifact" => { log.borrow_mut().push(format!("send {} as {}", p["artifactId"].as_str().unwrap(), p["path"].as_str().unwrap())); json!({ "status": 200, "ok": true, "body": "{\"success\":true}" }) }
+                _ => Value::Null,
+            })
+        });
+        let prepared = prepare_uploads(&ctx(), json!({ "resourceId": "C1", "upload": "u", "receiptId": "DROP" })).unwrap();
+        assert_eq!(prepared["files"], json!([{ "artifactId": "r2:u:0", "name": "a b.png", "bytes": 10 }]));
+        assert_eq!(prepared["refused"][0]["name"], "film.mov");
+        upload_prepared(&ctx(), json!({ "resourceId": "C1", "bucket": "media", "key": "2026/a b.png", "contentType": "image/png", "artifactId": "r2:u:0", "bytes": 10 })).unwrap();
+        discard_uploads(&ctx(), json!({ "artifactIds": ["r2:x:1"] })).unwrap();
+        assert_eq!(done.borrow()[..], ["release r2:u:1", "send r2:u:0 as accounts/acc/r2/buckets/media/objects/2026/a%20b.png", "release r2:u:0", "release r2:x:1"]);
+        assert_eq!(prepare_uploads(&ctx(), json!({ "resourceId": "C1", "upload": "u" })).unwrap(), json!({ "files": [], "refused": [] })); // the picker was closed
+    }
+
+    #[test]
+    fn a_folder_lists_its_files_its_folders_and_where_it_goes_on() {
+        let asked: Rc<RefCell<Vec<String>>> = Default::default();
+        let seen = asked.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "cloudServers.connection" => json!({ "selectedAccountId": "acc" }),
+                "http.requestAuthed" => {
+                    seen.borrow_mut().push(p["path"].as_str().unwrap().to_owned());
+                    let body = json!({ "success": true, "result": [{ "key": "2026/a.png", "size": 5, "last_modified": "2026-12-01T00:00:00Z", "http_metadata": { "contentType": "image/png" } }], "result_info": { "delimited": ["2026/12/"], "is_truncated": true, "cursor": "next" } });
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": body.to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        let out = list_objects(&ctx(), json!({ "resourceId": "C1", "bucket": "media", "prefix": "2026/" })).unwrap();
+        assert_eq!((&out["folders"], &out["cursor"], &out["objects"][0]["contentType"]), (&json!(["2026/12/"]), &json!("next"), &json!("image/png")));
+        assert_eq!(asked.borrow()[0], "accounts/acc/r2/buckets/media/objects?per_page=1000&delimiter=%2F&prefix=2026%2F");
     }
 }
