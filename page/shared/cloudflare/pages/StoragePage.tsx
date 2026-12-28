@@ -52,7 +52,6 @@ const KEY_COLUMNS = [
 ];
 const D1_COLUMNS = [
   textColumn<CfD1Database>("name", "Database", (d) => d.name, { width: 280, minWidth: 160 }),
-  numberColumn<CfD1Database>("tables", "Tables", (d) => d.num_tables),
   numberColumn<CfD1Database>("size", "Size", (d) => (d.file_size ? Math.round(d.file_size / 1024) : null), { cell: ({ value }) => (value == null ? DASH : `${value} KB`) }),
 ];
 const HYPERDRIVE_COLUMNS = [
@@ -247,7 +246,6 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
                   <CfSection title="Database" actions={<DeleteButton disabled={busy} onClick={askRemove} />}>
                     <CfFacts
                       facts={[
-                        ["Tables", d.num_tables],
                         ["Size", sizeLabel(d.file_size)],
                         ["Version", d.version],
                         ["Created", formatDate(d.created_at)],

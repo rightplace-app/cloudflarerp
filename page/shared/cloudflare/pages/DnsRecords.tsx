@@ -96,7 +96,7 @@ export function DnsRecords({ ctx, resourceId, call, zone, records, busy, runActi
       textColumn<DnsRow>("content", "Content", (r) => r.content, { width: 300, cell: marked("content", (r) => r.content) }),
       pickColumn("proxied", "Proxy", rows, proxyLabel, { width: 110, editType: "select", editOptions: [PROXIED, DNS_ONLY], cell: marked("proxied", proxyLabel) }),
       textColumn<DnsRow>("ttl", "TTL", (r) => ttlLabel(r.ttl), { width: 90, cell: marked("ttl", (r) => (r.ttl < 0 ? "?" : ttlLabel(r.ttl))) }),
-      textColumn<DnsRow>("priority", "Priority", (r) => r.priority?.toString(), { width: 90, cell: marked("priority", (r) => r.priority?.toString() ?? "") }),
+      textColumn<DnsRow>("priority", "Priority", (r) => r.priority?.toString(), { width: 110, cell: marked("priority", (r) => r.priority?.toString() ?? "") }),
       textColumn<DnsRow>("comment", "Comment", (r) => r.comment, { width: 180, cell: marked("comment", (r) => r.comment ?? "") }),
       pickColumn("state", "Change", rows, (r) => STATE_WORDS[r.state], {
         width: 200, editable: false,
