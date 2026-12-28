@@ -85,7 +85,7 @@
       "category": "content",
       "permission": "cloudflare:write",
       "defaultEnabled": true,
-      "description": "Fetch all zones from Cloudflare into the local cache.",
+      "description": "Read all zones from Cloudflare and answer how many there are: { count }.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -121,7 +121,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "List cached zones (syncs first when the cache is empty).",
+      "description": "List every zone, read from Cloudflare.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -278,7 +278,7 @@
       "category": "content",
       "permission": "cloudflare:write",
       "defaultEnabled": true,
-      "description": "Fetch a zone's DNS records into the local cache.",
+      "description": "Read a zone's DNS records from Cloudflare and answer how many there are: { count }.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -318,7 +318,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "List a zone's DNS records (cached; syncs first when empty).",
+      "description": "List every DNS record of a zone, read from Cloudflare: { zoneId }.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

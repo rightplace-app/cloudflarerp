@@ -13,6 +13,7 @@ import { SmartTable, type ColumnDef } from "@rightplace/smart-table";
 import { Button, ResizeHandle, type ContextMenuItem } from "@rightplace/ui";
 import { Loader2, PanelRight, Plus, RefreshCw, Trash2, type LucideIcon } from "lucide-react";
 import { DEFAULT_PANEL_WIDTH, clampPanelWidth, loadPanelWidth, savePanelWidth } from "../lib/tablePersistence.js";
+import { CfTableSkeleton } from "./CfSkeleton.js";
 import { CfDrawer } from "./CfDrawer.js";
 import { ConfirmModal } from "./ConfirmModal.js";
 import type { CfList } from "./useCfData.js";
@@ -289,7 +290,7 @@ function RecordsTable<T>({
             showFooterStats
           />
         ) : (
-          <div className="flex h-full items-center justify-center"><Loader2 size={18} className="animate-spin opacity-70" /></div>
+          <CfTableSkeleton columns={columns.map((column) => ({ name: String(column.header ?? ""), width: column.width }))} label={`Loading ${viewLabel.toLowerCase()}`} />
         )}
       </div>
 

@@ -7,18 +7,22 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { CfCapabilityArea, CfCapabilityMap } from "../lib/types.js";
+import { CfError } from "./CfPageBar.js";
 import { useCfMethods } from "./useCfMethods.js";
 
 interface Props {
   ctx: AppletCtx;
   area: CfCapabilityArea;
   label: string;
+  /** What went wrong on the page: not shown when the token is the reason. */
+  error?: string | null;
   children: ReactNode;
 }
 
-export function CapabilityGate({ ctx, area, label, children }: Props) {
+export function CapabilityGate({ ctx, area, label, error, children }: Props) {
   const { call } = useCfMethods(ctx);
-  const [state, setState] = useState<"loading" | "enabled" | "disabled" | "unknown">("loading");
+  // Until it is known the page shows, with its own signs of loading.
+  const [state, setState] = useState<"enabled" | "disabled" | "unknown">("unknown");
 
   useEffect(() => {
     let cancelled = false;
@@ -36,9 +40,6 @@ export function CapabilityGate({ ctx, area, label, children }: Props) {
     };
   }, [call, area]);
 
-  if (state === "loading") {
-    return <div className="comp-cloudflare-capability-gate p-6 opacity-70">Loading...</div>;
-  }
   if (state === "disabled") {
     return (
       <div className="comp-cloudflare-capability-gate flex flex-col items-center gap-2 p-8 text-center">
@@ -50,5 +51,11 @@ export function CapabilityGate({ ctx, area, label, children }: Props) {
       </div>
     );
   }
-  return <>{children}</>;
+  if (error === undefined) return <>{children}</>;
+  return (
+    <div className="comp-cloudflare-capability-gate flex h-full min-h-0 flex-col">
+      <CfError>{error}</CfError>
+      <div className="min-h-0 flex-1">{children}</div>
+    </div>
+  );
 }

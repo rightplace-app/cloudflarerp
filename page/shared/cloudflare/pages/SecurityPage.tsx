@@ -6,7 +6,7 @@ import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { AppWindow, KeyRound, ListTree, ShieldCheck } from "lucide-react";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfDetails, CfFacts, CfField, CfForm, CfSection, DeleteButton, EditButton } from "../../cloudflare/components/CfDrawer.js";
-import { CfCrumb, CfError, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfCrumb, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
 import { useCfList } from "../../cloudflare/components/useCfData.js";
@@ -79,10 +79,9 @@ export default function SecurityPage({ ctx }: { ctx: AppletCtx }) {
           <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
       </CfPageBar>
-      <CfError>{error ?? listed.error}</CfError>
 
       <div className={`${BEM}__content min-h-0 flex-1`}>
-        <CapabilityGate ctx={ctx} area="access" label="Zero Trust Access">
+        <CapabilityGate ctx={ctx} area="access" label="Zero Trust Access" error={error ?? listed.error}>
           {section === "apps" && !app && (
             <CfRecordsView<CfAccessApp>
               ctx={ctx}

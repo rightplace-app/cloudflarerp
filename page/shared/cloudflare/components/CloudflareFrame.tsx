@@ -6,7 +6,9 @@ import type { ReactNode } from "react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
 import { Cloud } from "lucide-react";
+import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
+import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
 import { OVERVIEW_ID, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState } from "../lib/cloudflare-host-sidebar.js";
 
 const SETTINGS_ROUTE = "/settings/cloud-servers";
@@ -17,13 +19,11 @@ export async function openCloudAccounts(ctx: AppletCtx): Promise<void> {
   if (!answer?.opened) throw new Error("Open Settings > Cloud accounts in RightPlace.");
 }
 
-type MethodsBag = Record<string, (params: unknown) => Promise<unknown>>;
-
 /** A new connection has no selected account until its accounts are read into the Resource, which
  *  only the Overview's check does. A module may not read the Resource's settings itself. */
 export async function prepareConnection(ctx: AppletCtx, resourceId: string, assigned: { selectedAccountId?: string }): Promise<void> {
   if (assigned.selectedAccountId) return;
-  await (ctx as unknown as { methods: MethodsBag }).methods["@rightplace/cloudflare-core.checkConnection"]({ resourceId });
+  await callMethod(ctx, "@rightplace/cloudflare-core.checkConnection", { resourceId });
 }
 
 export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug: string; children: ReactNode }) {
@@ -83,7 +83,7 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     openCloudAccounts(ctx).catch((e) => setError(cfErrorMessage(e)));
   }, [ctx]);
 
-  if (connection === "loading") return <div className="comp-cloudflare-frame__loading p-6 opacity-70">Loading...</div>;
+  if (connection === "loading") return slug === OVERVIEW_ID ? <CfOverviewSkeleton /> : <CfPageSkeleton />;
   if (connection === "assigned") {
     return (
       <>

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input } from "@rightplace/ui";
-import { Loader2, Plus, Trash2, Waypoints } from "lucide-react";
+import { Plus, Trash2, Waypoints } from "lucide-react";
+import { CfLinesSkeleton } from "../../cloudflare/components/CfSkeleton.js";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfChangedElsewhere, CfDetails, CfFacts, CfMiniList, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
 import { CfError, CfPageBar } from "../../cloudflare/components/CfPageBar.js";
@@ -65,7 +66,7 @@ export default function TunnelsPage({ ctx }: { ctx: AppletCtx }) {
             runAction={runAction}
             draft={draft}
             clearError={clearError}
-            onRefresh={() => void tunnels.reload(() => call(`${T}.syncTunnels`))}
+            onRefresh={() => void tunnels.reload()}
             add={{
               label: "New tunnel",
               title: "New tunnel",
@@ -122,7 +123,7 @@ function TunnelDetail({ ctx, call, resourceId, tunnel, busy, draft, onRemove }: 
       </CfSection>
       <CfSection title="Connectors">
         {live.error && <p role="alert" className="text-destructive">{live.error}</p>}
-        {!live.ready && !live.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {!live.ready && !live.error && <CfLinesSkeleton label="Loading connectors" lines={2} />}
         {live.ready && (
           <CfMiniList bem={`${BEM}__connectors`} emptyText="No active connectors (no cloudflared running for this tunnel).">
             {connections.map((c) => {
@@ -207,7 +208,7 @@ function IngressEditor({ ctx, call, tunnelId, draft }: { ctx: AppletCtx; call: C
       }
     >
       {read.error && !loaded && <p role="alert" className="text-destructive">{read.error}</p>}
-      {!loaded && !read.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+      {!loaded && !read.error && <CfLinesSkeleton label="Loading rules" />}
       {loaded && (
         <>
           {rows.map((rule, i) => (

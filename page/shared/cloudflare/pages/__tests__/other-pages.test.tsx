@@ -114,7 +114,7 @@ describe("Tunnels", () => {
     await confirm();
     expect(page.last("deleteTunnel")).toEqual({ tunnelId: "t2" });
     await page.press("Refresh");
-    expect(page.names().slice(-2)).toEqual(["syncTunnels", "listTunnels"]);
+    expect(page.names().slice(-2)).toEqual(["listTunnels", "listTunnels"]);
   });
 });
 
@@ -148,7 +148,7 @@ describe("Workers", () => {
     await confirm();
     expect(page.last("deleteWorkerSecret")).toEqual({ scriptName: "edge", name: "API_KEY" });
     await page.press("Refresh");
-    expect(page.names()).toContain("syncWorkers");
+    expect(page.names().at(-1)).toBe("listWorkers");
   });
 
   it("tells that a secret was not deleted, even after another Worker was opened", async () => {

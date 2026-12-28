@@ -4,18 +4,17 @@
 //!
 //! A port of `../src/methods/index.ts` over the Cloudflare helper of
 //! `shared/cloudflare/lib/api.ts` (see `cf.rs`). Host access is
-//! `http.requestAuthed`, `contentCache.sync|list`, `core.invoke` of `cmd_get_resource` (the
+//! `http.requestAuthed`, `core.invoke` of `cmd_get_resource` (the
 //! account id of the resource config) and `eventEmit`, with the params the
 //! Node sidecar sent through `host-ctx.ts`.
 
 mod cf;
 
-use cf::{acct_path, cache_sync, cf_api, cf_api_all, log_activity, str_param, Req, R};
+use cf::{acct_path, cf_api, cf_api_all, log_activity, str_param, Req, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
 pub(crate) const APPLET_ID: &str = "@rightplace/cloudflare-tunnels";
-const TUNNELS_TABLE: &str = "cf_tunnels";
 
 rp_applet_guest::methods! {
     health => health,
@@ -31,9 +30,7 @@ rp_applet_guest::methods! {
 fn do_sync_tunnels(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {
     let path = acct_path(ctx, resource_id, "cfd_tunnel")?;
     let tunnels = cf_api_all(ctx, resource_id, &Req::get(path).query("is_deleted", false))?;
-    let count = tunnels.len();
-    cache_sync(ctx, resource_id, TUNNELS_TABLE, tunnels)?;
-    Ok(count)
+    Ok(tunnels.len())
 }
 
 fn health(_ctx: &Ctx, _params: Value) -> R {
@@ -79,7 +76,6 @@ fn create_tunnel(ctx: &Ctx, params: Value) -> R {
         &resource_id,
         &Req::new("POST", path).body(json!({ "name": name, "config_src": "cloudflare" })),
     )?;
-    let _ = do_sync_tunnels(ctx, &resource_id);
     log_activity(ctx, &resource_id, &format!("Created tunnel {name}"));
     Ok(out)
 }
@@ -89,7 +85,6 @@ fn delete_tunnel(ctx: &Ctx, params: Value) -> R {
     let tunnel_id = str_param(&params, "tunnelId")?;
     let path = acct_path(ctx, &resource_id, &format!("cfd_tunnel/{tunnel_id}"))?;
     let out = cf_api(ctx, &resource_id, &Req::new("DELETE", path))?;
-    let _ = do_sync_tunnels(ctx, &resource_id);
     log_activity(ctx, &resource_id, "Deleted tunnel");
     Ok(out)
 }

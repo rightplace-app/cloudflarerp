@@ -151,11 +151,11 @@ it("keeps development mode and purge, with the calls they made before", async ()
   expect(page.last("purgeCache")).toEqual({ zoneId: "z1" });
 });
 
-it("Refresh reads from Cloudflare first, and a failure is told without losing the rows", async () => {
+it("Refresh reads the list again, and a failure is told without losing the rows", async () => {
   await openRecords();
   await page.press("Refresh");
-  expect(page.names().slice(-2)).toEqual(["syncDnsRecords", "listDnsRecords"]);
-  answers.syncDnsRecords = () => { throw new Error("Rate limited"); };
+  expect(page.names().slice(-2)).toEqual(["listDnsRecords", "listDnsRecords"]);
+  answers.listDnsRecords = () => { throw new Error("Rate limited"); };
   await page.press("Refresh");
   expect(page.container.textContent).toContain("Rate limited");
   expect(page.rowIds()).toHaveLength(3);

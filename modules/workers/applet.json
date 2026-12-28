@@ -85,7 +85,7 @@
       "category": "content",
       "permission": "cloudflare:write",
       "defaultEnabled": true,
-      "description": "Fetch all Worker scripts into the local cache.",
+      "description": "Read all Worker scripts from Cloudflare and answer how many there are: { count }.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -121,7 +121,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "List cached Worker scripts (syncs first when empty).",
+      "description": "List every Worker script, read from Cloudflare.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

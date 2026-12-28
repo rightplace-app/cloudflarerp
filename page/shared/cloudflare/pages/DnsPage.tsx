@@ -118,7 +118,7 @@ export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
               runAction={runAction}
               draft={draft}
               clearError={clearError}
-              onRefresh={() => void zones.reload(() => call(`${DNS}.syncZones`))}
+              onRefresh={() => void zones.reload()}
               child={{ label: "Records", open: (z) => go(() => setOpened(z)) }}
               renderDetail={(z) => (
                 <CfDetails>
@@ -164,7 +164,7 @@ export default function DnsPage({ ctx }: { ctx: AppletCtx }) {
               runAction={runAction}
               draft={draft}
               clearError={clearError}
-              onRefresh={() => void records.reload(() => call(`${DNS}.syncDnsRecords`, { zoneId: zone.id }))}
+              onRefresh={() => void records.reload()}
               add={{
                 label: "Add record",
                 title: "Add DNS record",

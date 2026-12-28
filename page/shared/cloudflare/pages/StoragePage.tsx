@@ -7,10 +7,11 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Textarea } from "@rightplace/ui";
 import { DbTable, createSqliteRunnerAdapter } from "@rightplace/db-table";
 import type { DbAdapter } from "@rightplace/db-table";
-import { Archive, Database, Key, ListTree, Loader2, Table2, Zap } from "lucide-react";
+import { Archive, Database, Key, ListTree, Table2, Zap } from "lucide-react";
+import { CfLinesSkeleton } from "../../cloudflare/components/CfSkeleton.js";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfChangedElsewhere, CfDetails, CfFacts, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
-import { CfCrumb, CfError, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfCrumb, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { DASH, dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
 import { useCfDetail, useCfList } from "../../cloudflare/components/useCfData.js";
@@ -173,10 +174,9 @@ export default function StoragePage({ ctx }: { ctx: AppletCtx }) {
           <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
       </CfPageBar>
-      <CfError>{error ?? (d1Db ? null : listed.error)}</CfError>
 
       <div className={`${BEM}__content min-h-0 flex-1 overflow-hidden`}>
-        <CapabilityGate ctx={ctx} area={area} label={areaLabel}>
+        <CapabilityGate ctx={ctx} area={area} label={areaLabel} error={error ?? (d1Db ? null : listed.error)}>
           {section === "r2" && (
             <CfRecordsView<CfR2Bucket>
               {...shared}
@@ -392,7 +392,7 @@ function KvKeyDetail({ ctx, call, namespaceId, kvKey, busy, draft, onRemove }: {
       </CfSection>
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
         <h3 className="font-medium">Value</h3>
-        {saved === null && !read.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {saved === null && !read.error && <CfLinesSkeleton label="Loading the value" lines={5} />}
         {(error ?? read.error) && <p role="alert" className="break-words rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error ?? read.error}</p>}
         {saved !== null && (
           <>

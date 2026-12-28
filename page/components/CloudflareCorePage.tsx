@@ -25,6 +25,8 @@ import {
   type CfCapabilityMap,
   type CloudflareResourceConfig,
 } from "../shared/cloudflare/lib/types.js";
+import { CfOverviewSkeleton } from "../shared/cloudflare/components/CfSkeleton.js";
+import { callMethod } from "../shared/cloudflare/lib/callMethod.js";
 import { cfErrorMessage } from "../shared/cloudflare/lib/formatError.js";
 import { openCloudAccounts } from "../shared/cloudflare/components/CloudflareFrame.js";
 
@@ -40,11 +42,8 @@ interface Props {
   ctx: AppletCtx;
 }
 
-type MethodsBag = Record<string, (params: unknown) => Promise<unknown>>;
-
 export default function CloudflareCorePage({ ctx }: Props) {
   const resourceId = ctx.resourceId ?? "";
-  const methods = (ctx as unknown as { methods: MethodsBag }).methods;
 
   const [config, setConfig] = useState<CloudflareResourceConfig>({});
   const [status, setStatus] = useState<string>("loading");
@@ -64,11 +63,11 @@ export default function CloudflareCorePage({ ctx }: Props) {
 
   const refreshStatus = useCallback(async () => {
     try {
-      const res = (await methods[`${CORE}.checkConnection`]({ resourceId })) as {
+      const res = await callMethod<{
         status: string;
         expiresSoon?: boolean;
         error?: string;
-      };
+      }>(ctx, `${CORE}.checkConnection`, { resourceId });
       setStatus(res.status);
       setError(res.error ?? null);
       setExpiresSoon(!!res.expiresSoon);
@@ -76,7 +75,7 @@ export default function CloudflareCorePage({ ctx }: Props) {
       setError(cfErrorMessage(e));
       setStatus("error");
     }
-  }, [methods, resourceId]);
+  }, [ctx, resourceId]);
 
   useEffect(() => {
     void refreshStatus().then(loadConfig);
@@ -94,7 +93,7 @@ export default function CloudflareCorePage({ ctx }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await methods[`${CORE}.scanCapabilities`]({ resourceId });
+      await callMethod(ctx, `${CORE}.scanCapabilities`, { resourceId });
       await loadConfig();
     } catch (e) {
       setError(cfErrorMessage(e));
@@ -108,8 +107,8 @@ export default function CloudflareCorePage({ ctx }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await methods[`${CORE}.setAccount`]({ resourceId, accountId });
-      await methods[`${CORE}.scanCapabilities`]({ resourceId });
+      await callMethod(ctx, `${CORE}.setAccount`, { resourceId, accountId });
+      await callMethod(ctx, `${CORE}.scanCapabilities`, { resourceId });
       await loadConfig();
       setManualAccountId("");
     } catch (e) {
@@ -163,11 +162,11 @@ export default function CloudflareCorePage({ ctx }: Props) {
         </div>
       )}
 
-      {!connected ? (
+      {status === "loading" ? <CfOverviewSkeleton /> : !connected ? (
         <div className="comp-cloudflare-core__connect space-y-3 p-4">
-          <p>{status === "loading" ? "Checking the connection..." : "Cloudflare did not accept this connection."}</p>
+          <p>{status === "error" ? "The connection could not be checked." : "Cloudflare did not accept this connection."}</p>
           {error && <p role="alert" className="comp-cloudflare-core__error text-destructive">{error}</p>}
-          {status !== "loading" && <Button onClick={manageConnection} disabled={busy}>Open Cloud accounts</Button>}
+          <Button onClick={manageConnection} disabled={busy}>Open Cloud accounts</Button>
         </div>
       ) : (
         <div className="comp-cloudflare-core__content min-w-0 flex-1 overflow-auto">

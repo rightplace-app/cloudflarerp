@@ -299,20 +299,6 @@ pub(crate) fn cf_api_all(ctx: &Ctx, resource_id: &str, req: &Req) -> Result<Vec<
 // ---------------------------------------------------------------------------
 // Content cache
 
-pub(crate) fn cache_sync(ctx: &Ctx, resource_id: &str, table: &str, items: Vec<Value>) -> Result<(), MethodError> {
-    ctx.op(
-        "contentCache.sync",
-        json!({
-            "resourceId": resource_id,
-            "table": table,
-            "items": items,
-            "primaryKey": "id",
-            "appletId": APPLET_ID,
-            "manifestId": APPLET_ID,
-        }),
-    )?;
-    Ok(())
-}
 
 // ---------------------------------------------------------------------------
 // Activity log (best effort)

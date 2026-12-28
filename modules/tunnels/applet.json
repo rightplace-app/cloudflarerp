@@ -85,7 +85,7 @@
       "category": "content",
       "permission": "cloudflare:write",
       "defaultEnabled": true,
-      "description": "Fetch tunnels into the local cache.",
+      "description": "Read all tunnels from Cloudflare and answer how many there are: { count }.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -121,7 +121,7 @@
       "category": "content",
       "permission": "cloudflare:read",
       "defaultEnabled": true,
-      "description": "List cached tunnels (syncs first when empty).",
+      "description": "List every tunnel, read from Cloudflare.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

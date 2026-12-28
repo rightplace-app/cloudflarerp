@@ -4,18 +4,17 @@
 //!
 //! A port of `../src/methods/index.ts` over the Cloudflare helper of
 //! `shared/cloudflare/lib/api.ts` (see `cf.rs`). Host access is
-//! `http.requestAuthed`, `contentCache.sync|list`, `core.invoke` of `cmd_get_resource` (the
+//! `http.requestAuthed`, `core.invoke` of `cmd_get_resource` (the
 //! account id of the resource config) and `eventEmit`, with the params the
 //! Node sidecar sent through `host-ctx.ts`.
 
 mod cf;
 
-use cf::{acct_path, cache_sync, cf_api, cf_api_all, enc, log_activity, str_param, Req, R};
+use cf::{acct_path, cf_api, cf_api_all, enc, log_activity, str_param, Req, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
 pub(crate) const APPLET_ID: &str = "@rightplace/cloudflare-workers";
-const WORKERS_TABLE: &str = "cf_workers";
 
 rp_applet_guest::methods! {
     health => health,
@@ -36,9 +35,7 @@ rp_applet_guest::methods! {
 fn do_sync_workers(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {
     let path = acct_path(ctx, resource_id, "workers/scripts")?;
     let scripts = cf_api_all(ctx, resource_id, &Req::get(path))?;
-    let count = scripts.len();
-    cache_sync(ctx, resource_id, WORKERS_TABLE, scripts)?;
-    Ok(count)
+    Ok(scripts.len())
 }
 
 /// `result ?? []`.

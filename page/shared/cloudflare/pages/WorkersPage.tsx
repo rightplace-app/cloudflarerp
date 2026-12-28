@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button, Input, Label, Modal } from "@rightplace/ui";
-import { FileCode, Layers, ListTree, Loader2, Plus, Rocket, Trash2, Zap } from "lucide-react";
+import { FileCode, Layers, ListTree, Plus, Rocket, Trash2, Zap } from "lucide-react";
+import { CfLinesSkeleton } from "../../cloudflare/components/CfSkeleton.js";
 import { CapabilityGate } from "../../cloudflare/components/CapabilityGate.js";
 import { CfDetails, CfFacts, CfMiniList, CfNameForm, CfSection, DeleteButton } from "../../cloudflare/components/CfDrawer.js";
-import { CfCrumb, CfError, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
+import { CfCrumb, CfPageBar, CfTabs } from "../../cloudflare/components/CfPageBar.js";
 import { CfRecordsView } from "../../cloudflare/components/CfRecordsView.js";
 import { ConfirmModal } from "../../cloudflare/components/ConfirmModal.js";
 import { dateColumn, formatDate, numberColumn, pickColumn, textColumn } from "../../cloudflare/components/columns.js";
@@ -109,10 +110,9 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
           <CfTabs bem={BEM} tabs={SECTIONS} value={section} onChange={(next) => go(() => setSection(next))} />
         )}
       </CfPageBar>
-      <CfError>{error ?? listed.error}</CfError>
 
       <div className={`${BEM}__content min-h-0 flex-1`}>
-        <CapabilityGate ctx={ctx} area={area} label={areaLabel}>
+        <CapabilityGate ctx={ctx} area={area} label={areaLabel} error={error ?? listed.error}>
           {section === "workers" && (
             <CfRecordsView<CfWorkerScript>
               {...shared}
@@ -126,7 +126,7 @@ export default function WorkersPage({ ctx }: { ctx: AppletCtx }) {
               rowLabel={(w) => w.id}
               columns={workerColumns}
               emptyText="No Workers. Deploy with wrangler; this view inspects scripts + manages secrets."
-              onRefresh={() => void workers.reload(() => call(`${W}.syncWorkers`))}
+              onRefresh={() => void workers.reload()}
               renderDetail={(w) => (
                 <WorkerDetail ctx={ctx} call={call} resourceId={resourceId} worker={w} busy={busy} error={error} clearError={clearError} runAction={runAction} />
               )}
@@ -297,7 +297,7 @@ function WorkerDetail({ ctx, call, resourceId, worker, busy, error, clearError, 
         }
       >
         {secrets.error && <p role="alert" className="break-words text-destructive">{secrets.error}</p>}
-        {!secrets.ready && !secrets.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {!secrets.ready && !secrets.error && <CfLinesSkeleton label="Loading secrets" />}
         {secrets.ready && (
           <CfMiniList bem={`${BEM}__secrets`} emptyText="No secrets.">
             {(secrets.data ?? []).map((s) => (
@@ -320,7 +320,7 @@ function WorkerDetail({ ctx, call, resourceId, worker, busy, error, clearError, 
       </CfSection>
       <CfSection title="Settings">
         {settings.error && <p role="alert" className="break-words text-destructive">{settings.error}</p>}
-        {!settings.ready && !settings.error && <Loader2 size={14} className="animate-spin opacity-70" />}
+        {!settings.ready && !settings.error && <CfLinesSkeleton label="Loading settings" lines={5} />}
         {settings.ready && (
           <div className={`${BEM}__settings select-text overflow-auto whitespace-pre rounded-md border p-3`}>{JSON.stringify(settings.data?.settings, null, 2)}</div>
         )}

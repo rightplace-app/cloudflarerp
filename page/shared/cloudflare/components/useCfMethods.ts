@@ -9,9 +9,8 @@
 
 import { useCallback, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
-
-type MethodsBag = Record<string, (params: unknown) => Promise<unknown>>;
 
 export interface CfMethods {
   resourceId: string;
@@ -20,11 +19,10 @@ export interface CfMethods {
 
 export function useCfMethods(ctx: AppletCtx): CfMethods {
   const resourceId = ctx.resourceId ?? "";
-  const methods = (ctx as unknown as { methods: MethodsBag }).methods;
   const call = useCallback(
     <T,>(name: string, params?: Record<string, unknown>) =>
-      methods[name]({ resourceId, ...(params ?? {}) }) as Promise<T>,
-    [methods, resourceId],
+      callMethod<T>(ctx, name, { resourceId, ...(params ?? {}) }),
+    [ctx, resourceId],
   );
   return { resourceId, call };
 }

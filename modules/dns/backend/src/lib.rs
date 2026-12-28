@@ -3,17 +3,16 @@
 //!
 //! A port of `../src/methods/index.ts` over the Cloudflare helper of
 //! `shared/cloudflare/lib/api.ts` (see `cf.rs`). Host access is
-//! `http.requestAuthed`, `contentCache.sync|list` and `eventEmit`, with the
+//! `http.requestAuthed`, `eventEmit`, with the
 //! params the Node sidecar sent through `host-ctx.ts`.
 
 mod cf;
 
-use cf::{cache_sync, cf_api, cf_api_all, js_string, log_activity, str_param, truthy, Req, R};
+use cf::{cf_api, cf_api_all, js_string, log_activity, str_param, truthy, Req, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
 pub(crate) const APPLET_ID: &str = "@rightplace/cloudflare-dns";
-const ZONES_TABLE: &str = "cf_zones";
 
 rp_applet_guest::methods! {
     health => health,
@@ -30,22 +29,14 @@ rp_applet_guest::methods! {
     deleteDnsRecord => delete_dns_record,
 }
 
-fn records_table(zone_id: &str) -> String {
-    format!("cf_dns_records__{zone_id}")
-}
-
 fn do_sync_zones(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {
     let zones = cf_api_all(ctx, resource_id, &Req::get("zones"))?;
-    let count = zones.len();
-    cache_sync(ctx, resource_id, ZONES_TABLE, zones)?;
-    Ok(count)
+    Ok(zones.len())
 }
 
 fn do_sync_records(ctx: &Ctx, resource_id: &str, zone_id: &str) -> Result<usize, MethodError> {
     let records = cf_api_all(ctx, resource_id, &Req::get(format!("zones/{zone_id}/dns_records")))?;
-    let count = records.len();
-    cache_sync(ctx, resource_id, &records_table(zone_id), records)?;
-    Ok(count)
+    Ok(records.len())
 }
 
 fn health(_ctx: &Ctx, _params: Value) -> R {
@@ -170,7 +161,6 @@ fn create_dns_record(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let zone_id = str_param(&params, "zoneId")?;
     let record = cf_api(ctx, &resource_id, &Req::new("POST", format!("zones/{zone_id}/dns_records")).body(record_body(&params)))?;
-    let _ = do_sync_records(ctx, &resource_id, &zone_id);
     let kind = js_string(params.get("type").unwrap_or(&Value::Null));
     let name = js_string(params.get("name").unwrap_or(&Value::Null));
     log_activity(ctx, &resource_id, &format!("Created DNS {kind} record {name}"));
@@ -186,7 +176,6 @@ fn update_dns_record(ctx: &Ctx, params: Value) -> R {
         &resource_id,
         &Req::new("PATCH", format!("zones/{zone_id}/dns_records/{record_id}")).body(record_changes(&params)),
     )?;
-    let _ = do_sync_records(ctx, &resource_id, &zone_id);
     let name = js_string(params.get("name").unwrap_or(&Value::Null));
     log_activity(ctx, &resource_id, &format!("Updated DNS record {name}"));
     Ok(record)
@@ -197,7 +186,6 @@ fn delete_dns_record(ctx: &Ctx, params: Value) -> R {
     let zone_id = str_param(&params, "zoneId")?;
     let record_id = str_param(&params, "recordId")?;
     let result = cf_api(ctx, &resource_id, &Req::new("DELETE", format!("zones/{zone_id}/dns_records/{record_id}")))?;
-    let _ = do_sync_records(ctx, &resource_id, &zone_id);
     log_activity(ctx, &resource_id, "Deleted DNS record");
     Ok(result)
 }
