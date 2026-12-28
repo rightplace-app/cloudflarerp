@@ -88,7 +88,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (27, 48, 1));
+    assert_eq!((asking, free, checks), (28, 48, 1));
 }
 
 #[test]
@@ -536,4 +536,30 @@ fn the_question_about_a_record_in_parts_shows_what_is_sent() {
     let shown = asked.to_string();
     assert_eq!(asked["answer"], "ask");
     assert!(shown.contains("old.example") && shown.contains("new.example") && !shown.contains("harmless"), "{shown}");
+}
+
+#[test]
+fn many_dns_changes_are_one_question_that_shows_each() {
+    const ALL: &str = "zones/z1/dns_records?per_page=1000";
+    let www = json!({ "id": "r1", "type": "A", "name": "www.example.com", "content": "192.0.2.1", "ttl": 1 });
+    let old = json!({ "id": "r2", "type": "CNAME", "name": "old.example.com", "content": "pages.example.net", "ttl": 1 });
+    cloudflare(&[zone(), (ALL, json!([www, old]))]);
+    let both = ask("dns.changeDnsRecords", json!({ "zoneId": "z1", "deletes": [{ "id": "r2" }], "patches": [{ "id": "r1", "content": "192.0.2.9" }], "posts": [{ "type": "TXT", "name": "new", "content": "v" }] }));
+    assert_eq!((both["answer"].as_str(), both["title"].as_str()), (Some("ask"), Some("Make 3 changes to the DNS of example.com")));
+    let shown = both.to_string();
+    for part in ["Delete: CNAME old.example.com → pages.example.net", "Change A www.example.com: content: 192.0.2.1 → 192.0.2.9", "Add: TXT new.example.com → v"] {
+        assert!(shown.contains(part), "{part} in {shown}");
+    }
+    assert!(both["warning"].is_string());
+    // An hour for changes is offered without a deletion, and never with one.
+    let change = ask("dns.changeDnsRecords", json!({ "zoneId": "z1", "patches": [{ "id": "r1", "content": "192.0.2.9" }] }));
+    assert_ne!(both["action"], change["action"]);
+    // Nothing new, nothing given, too much to show, an id that names something else.
+    assert_eq!(ask("dns.changeDnsRecords", json!({ "zoneId": "z1", "patches": [{ "id": "r1", "content": "192.0.2.1" }] }))["answer"], "run");
+    let many: Vec<Value> = (0..91).map(|n| json!({ "type": "TXT", "name": format!("n{n}"), "content": "v" })).collect();
+    for refused in [json!({}), json!({ "posts": many }), json!({ "deletes": [{ "id": "../r1" }] })] {
+        let mut params = refused;
+        params["zoneId"] = json!("z1");
+        assert_eq!(ask("dns.changeDnsRecords", params)["answer"], "refuse");
+    }
 }

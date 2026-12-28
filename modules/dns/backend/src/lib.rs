@@ -27,6 +27,7 @@ rp_applet_guest::methods! {
     createDnsRecord => create_dns_record,
     updateDnsRecord => update_dns_record,
     deleteDnsRecord => delete_dns_record,
+    changeDnsRecords => change_dns_records,
 }
 
 fn do_sync_zones(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {
@@ -181,6 +182,36 @@ fn update_dns_record(ctx: &Ctx, params: Value) -> R {
     Ok(record)
 }
 
+/// Many changes in one call: Cloudflare makes all of them or, when it refuses one, none.
+fn change_dns_records(ctx: &Ctx, params: Value) -> R {
+    let resource_id = str_param(&params, "resourceId")?;
+    let zone_id = str_param(&params, "zoneId")?;
+    let list = |key: &str| params.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let with_id = |item: &Value, mut change: Value| -> Result<Value, MethodError> {
+        let id = item["id"].as_str().filter(|id| !id.is_empty()).ok_or_else(|| MethodError::invalid("every change and deletion needs the record's id"))?;
+        change["id"] = json!(id);
+        Ok(change)
+    };
+    let deletes = list("deletes").iter().map(|item| with_id(item, json!({}))).collect::<Result<Vec<_>, _>>()?;
+    let patches = list("patches").iter().map(|item| with_id(item, record_changes(item))).collect::<Result<Vec<_>, _>>()?;
+    let posts: Vec<Value> = list("posts").iter().map(|item| {
+        let mut record = record_body(item);
+        if let Some(tags) = item["tags"].as_array().filter(|tags| !tags.is_empty()) {
+            record["tags"] = json!(tags);
+        }
+        record
+    }).collect();
+    let counts = [(deletes.len(), "deleted"), (patches.len(), "changed"), (posts.len(), "added")];
+    if counts.iter().all(|(count, _)| *count == 0) {
+        return Err(MethodError::invalid("nothing to change: give deletes, patches or posts"));
+    }
+    let body = json!({ "deletes": deletes, "patches": patches, "posts": posts });
+    let done = cf_api(ctx, &resource_id, &Req::new("POST", format!("zones/{zone_id}/dns_records/batch")).body(body))?;
+    let said: Vec<String> = counts.iter().filter(|(count, _)| *count > 0).map(|(count, what)| format!("{count} {what}")).collect();
+    log_activity(ctx, &resource_id, &format!("DNS records: {}", said.join(", ")));
+    Ok(done)
+}
+
 fn delete_dns_record(ctx: &Ctx, params: Value) -> R {
     let resource_id = str_param(&params, "resourceId")?;
     let zone_id = str_param(&params, "zoneId")?;
@@ -224,5 +255,42 @@ mod update_tests {
         let given = json!({ "type": "SRV", "name": "_sip._tcp", "content": "x", "priority": 9, "data": data });
         assert_eq!(record_changes(&given), json!({ "type": "SRV", "name": "_sip._tcp", "data": data }));
         assert_eq!(record_body(&given), json!({ "type": "SRV", "name": "_sip._tcp", "ttl": 1, "proxied": false, "data": data }));
+    }
+    #[test]
+    fn many_changes_go_out_as_one_call() {
+        let sent: Rc<RefCell<Vec<Value>>> = Default::default();
+        let seen = sent.clone();
+        set_op_handler(move |op, p| {
+            Ok::<_, (String, String)>(match op {
+                "http.requestAuthed" => {
+                    seen.borrow_mut().push(p.clone());
+                    json!({ "status": 200, "ok": true, "headers": {}, "body": json!({ "success": true, "result": { "posts": [{ "id": "new" }] } }).to_string() })
+                }
+                _ => Value::Null,
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("C1".into()) };
+        let call = |changes: Value| {
+            let mut params = changes;
+            params["resourceId"] = json!("C1");
+            params["zoneId"] = json!("z");
+            change_dns_records(&ctx, params)
+        };
+        assert!(call(json!({})).is_err());
+        assert!(call(json!({ "deletes": [{}] })).is_err());
+        assert!(sent.borrow().is_empty());
+        let done = call(json!({
+            "deletes": [{ "id": "a", "name": "not needed" }],
+            "patches": [{ "id": "b", "content": "192.0.2.2" }],
+            "posts": [{ "type": "TXT", "name": "x", "content": "v", "comment": "why", "tags": ["t:1"] }],
+        })).unwrap();
+        assert_eq!(done["posts"][0]["id"], "new");
+        assert_eq!((&sent.borrow()[0]["method"], &sent.borrow()[0]["path"]), (&json!("POST"), &json!("zones/z/dns_records/batch")));
+        let body: Value = serde_json::from_str(sent.borrow()[0]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body, json!({
+            "deletes": [{ "id": "a" }],
+            "patches": [{ "id": "b", "content": "192.0.2.2" }],
+            "posts": [{ "type": "TXT", "name": "x", "content": "v", "ttl": 1, "proxied": false, "comment": "why", "tags": ["t:1"] }],
+        }));
     }
 }

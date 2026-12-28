@@ -433,6 +433,84 @@ fn update_record(call: &Call) -> Q {
     })
 }
 
+/// Core shows a hundred lines. What does not fit would be approved unseen.
+const MOST_LINES: usize = 90;
+
+/// Many changes in one question, the ones that take something away first.
+fn change_records(call: &Call) -> Q {
+    let zone = call.zone()?;
+    let list = |key: &str| call.params[key].as_array().cloned().unwrap_or_default();
+    let (deletes, patches, posts) = (list("deletes"), list("patches"), list("posts"));
+    if deletes.len() + patches.len() + posts.len() == 0 {
+        return refuse("Nothing to change was given.");
+    }
+    let too_many = || refuse(format!("That is more than one question can show. Send fewer changes at once: at most {MOST_LINES} lines."));
+    if deletes.len() + patches.len() + posts.len() > MOST_LINES {
+        return too_many();
+    }
+    // One read of the zone; only what is not in it is asked for by itself.
+    let query = vec![("per_page".to_owned(), "1000".to_owned())];
+    let all = call.fetch(Req { query, ..Req::get(format!("zones/{}/dns_records", zone.id)) }).ok().and_then(|found| found.as_array().cloned()).unwrap_or_default();
+    let now = |item: &Value| -> Q<Now> {
+        let id = item["id"].as_str().unwrap_or_default();
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return refuse("Every change and deletion needs the id of a record.");
+        }
+        match all.iter().find(|record| record["id"] == id) {
+            Some(record) => Ok(Now::Is(record.clone())),
+            None => call.read(format!("zones/{}/dns_records/{id}", zone.id), "DNS record"),
+        }
+    };
+    let id_of = |item: &Value| item["id"].as_str().unwrap_or_default().to_owned();
+    let (mut items, mut seen, mut live, mut servers) = (Vec::new(), Vec::new(), !deletes.is_empty(), false);
+    for item in &deletes {
+        let there = now(item)?;
+        servers |= is_ns(&there.value()["type"]);
+        items.extend(lines(&format!("Delete: {}", if there.unread() { id_of(item) } else { record_text(there.value()) })));
+        seen.push(there.value().clone());
+    }
+    for item in &patches {
+        let there = now(item)?;
+        let mut given = record_given(item);
+        if let (Some(name), Some(domain)) = (item["name"].as_str(), zone.name.as_deref().filter(|domain| one_spelling(domain))) {
+            given.insert("name".into(), json!(full_name(name, domain)));
+        }
+        servers |= is_ns(&there.value()["type"]) || is_ns(&item["type"]);
+        live |= there.unread() || given.iter().any(|(key, new)| !matches!(key.as_str(), "ttl" | "comment") && !same(&there.value()[key.as_str()], new));
+        let name = record_name(&there, id_of(item));
+        items.extend(changes(&there, &given).into_iter().map(|line| format!("Change {name}: {line}")));
+        seen.push(there.value().clone());
+    }
+    for item in &posts {
+        servers |= is_ns(&item["type"]);
+        let mut record = Value::Object(record_given(item));
+        if let (Some(name), Some(domain)) = (item["name"].as_str(), zone.name.as_deref()) {
+            record["name"] = json!(full_name(name, domain));
+        }
+        // A name that answers already gets another answer.
+        live |= all.is_empty() || all.iter().any(|there| there["name"] == record["name"] || covers(there, record["name"].as_str().unwrap_or_default()));
+        items.extend(lines(&format!("Add: {}", record_text(&record))));
+    }
+    if items.is_empty() {
+        return Err(No::Run); // every value is there already
+    }
+    if items.len() > MOST_LINES {
+        return too_many();
+    }
+    let title = format!("Make {} to the DNS of {}", count(deletes.len() + patches.len() + posts.len(), "change"), zone.shown());
+    let mut ask = dns(&zone, title, items, live.then(|| LIVE.to_owned()), json!(seen));
+    if servers {
+        ask = name_servers(ask, &zone, DELEGATED);
+    }
+    if !deletes.is_empty() {
+        // An hour for adding and changing covers no deletion.
+        ask.action = format!("dns deletions {}", zone.id);
+        ask.label = format!("Delete DNS records of {}", zone.shown());
+        ask.hour = None;
+    }
+    Ok(ask)
+}
+
 fn delete_record(call: &Call) -> Q {
     let zone = call.zone()?;
     let id = call.id("recordId")?;
@@ -748,6 +826,7 @@ fn question(call: &Call, method: &str) -> Q {
         ("dns", "createDnsRecord") => create_record(call),
         ("dns", "updateDnsRecord") => update_record(call),
         ("dns", "deleteDnsRecord") => delete_record(call),
+        ("dns", "changeDnsRecords") => change_records(call),
         ("dns", "updateZoneSetting") => zone_setting(call),
         ("dns", "purgeCache") => purge(call),
         ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),

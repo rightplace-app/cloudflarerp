@@ -496,6 +496,135 @@
         "safety:destructive",
         "kind:action"
       ]
+    },
+    {
+      "name": "@rightplace/cloudflare-dns.changeDnsRecords",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Add, change and delete many DNS records of a zone in one call: { zoneId, deletes: [{ id }], patches: [{ id, …what changes }], posts: [{ type, name, content (SRV and CAA: data), … }] }. Cloudflare makes all of them or none. Use it for two changes or more. An agent waits for the person's yes, and may send at most 90.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "deletes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "patches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "ttl": {
+                  "type": "number"
+                },
+                "proxied": {
+                  "type": "boolean"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "comment": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "object",
+                  "description": "For SRV { priority, weight, port, target } and CAA { flags, tag, value }, in place of content."
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "ttl": {
+                  "type": "number"
+                },
+                "proxied": {
+                  "type": "boolean"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "comment": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "object",
+                  "description": "For SRV { priority, weight, port, target } and CAA { flags, tag, value }, in place of content."
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "resourceId",
+          "zoneId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:destructive",
+        "kind:action"
+      ]
     }
   ],
   "tools": [
@@ -509,7 +638,8 @@
     "@rightplace/cloudflare-dns.listDnsRecords",
     "@rightplace/cloudflare-dns.createDnsRecord",
     "@rightplace/cloudflare-dns.updateDnsRecord",
-    "@rightplace/cloudflare-dns.deleteDnsRecord"
+    "@rightplace/cloudflare-dns.deleteDnsRecord",
+    "@rightplace/cloudflare-dns.changeDnsRecords"
   ],
   "events": {
     "publishes": [],
