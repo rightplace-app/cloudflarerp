@@ -1344,6 +1344,12 @@
   ],
   "skills": [
     {
+      "id": "handed-context",
+      "title": "What you can do with a handed item",
+      "description": "The short text an agent gets together with an rpid of this Applet. Read a fuller skill before acting.",
+      "path": "skills/handed-context.md"
+    },
+    {
       "id": "build-dashboard",
       "title": "Build a dashboard about a website",
       "description": "Makes a dashboard of Cloudflare statistics about one website, Worker, R2 bucket or D1 database: traffic, visits, errors, countries, top pages. Use for \"I want to see the numbers of example.com\", \"make a dashboard for our shop site\", \"show me what fails on this website\", \"how much traffic does our API get?\".",
