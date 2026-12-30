@@ -910,6 +910,7 @@ fn tunnel_address(call: &Call) -> Q {
     // The first rule that fits is used. One that stands behind another does nothing, and the call moves it ahead.
     let first = rules.iter().position(|rule| rule_takes(rule, &host));
     let same_rule = own.is_some() && own == first && own.is_some_and(|at| rules[at]["service"] == service);
+    let other_service = own.is_some_and(|at| rules[at]["service"] != service);
     let mut items = vec![];
     if let Some(at) = own.filter(|at| rules[*at]["service"] != service) {
         items.extend(lines(&format!("Rule, now: {}", rule_text(&rules[at]))));
@@ -962,18 +963,20 @@ fn tunnel_address(call: &Call) -> Q {
         return Err(No::Run);
     }
     let open = "Everybody who knows this address can then reach the app, unless an Access application protects it.";
-    let loses = !others.is_empty() || ahead_of.is_some() || wild.as_ref().is_some_and(|wild| !wild.is_empty());
+    let loses = other_service || !others.is_empty() || ahead_of.is_some() || wild.as_ref().is_some_and(|wild| !wild.is_empty());
     let warning = [
         loses.then_some("What answers at this name now is then no longer reached."),
         everything.then_some("Every name of this domain without a record of its own then gets this answer."),
         Some(open),
     ].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let seen = json!([read.value()["config"], own, others, wild]);
-    // A lasting yes to add addresses is not one to delete records.
+    // A lasting yes to add addresses is not one to delete records, nor to lead away what answers now or may.
     let (action, label) = if call.params["replaceDns"] == true {
         (format!("tunnel address replace {id}"), format!("Open any address through tunnel {name} and delete the DNS records it has"))
+    } else if loses || everything || read.unread() || wild.is_none() {
+        (format!("tunnel address change {id}"), format!("Change where any address leads, through tunnel {name}"))
     } else {
-        (format!("tunnel address {id}"), format!("Open any address through tunnel {name}"))
+        (format!("tunnel address {id}"), format!("Open any new address through tunnel {name}"))
     };
     Ok(Ask { action, label, title: format!("Open {host} through tunnel {name}"), items, warning: Some(warning), seen, hour: None })
 }

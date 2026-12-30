@@ -624,10 +624,16 @@ fn an_address_of_a_tunnel_shows_its_rule_and_its_record() {
     let unsure = asked_with(json!([]), json!([]), json!("!"), json!({}));
     assert!(unsure["items"].to_string().contains("could not be read"), "{unsure}");
     let all = asked(json!([]), json!([]), json!({ "hostname": "*.example.com" }));
+    let elsewhere = asked(json!([{ "hostname": "app.example.com", "service": "http://old" }]), record("CNAME", "t1.cfargotunnel.com", true), json!({}));
+    assert!(elsewhere["warning"].as_str().unwrap().contains("no longer reached"), "{elsewhere}");
     assert!(all["warning"].as_str().unwrap().starts_with("Every name of this domain"), "{all}");
     // Unread is said, not taken for empty.
     let unread = asked(json!([rule]), json!("!"), json!({}));
     assert!(unread["answer"] == "ask" && unread["items"].to_string().contains("could not be read"), "{unread}");
+    // Nor does it cover what leads an address that answers now, or may answer, somewhere else.
+    for other in [&elsewhere, &moved, &taken, &unsure, &unread, &all] {
+        assert!(other["action"] != new["action"] && other["action"] != replaced["action"], "{other}");
+    }
 }
 
 #[test]
