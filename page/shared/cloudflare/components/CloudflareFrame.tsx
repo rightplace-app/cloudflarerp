@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { Button } from "@rightplace/ui";
 import { Cloud } from "lucide-react";
+import { AccountWindowProvider, connectAccount, type ConnectMethod } from "./accountWindow.js";
 import { callMethod } from "../lib/callMethod.js";
 import { cfErrorMessage } from "../lib/formatError.js";
 import { CfOverviewSkeleton, CfPageSkeleton } from "./CfSkeleton.js";
@@ -14,18 +15,11 @@ import { MAIN_DASHBOARD } from "../lib/dashboards.js";
 import { PagesNavProvider, StorageNavProvider, useStorageMenu } from "./useStorageMenu.js";
 import { OVERVIEW_ID, PAGES_ROW, STORAGE_SLUG, WORKERS_SLUG, withOpen, cloudflareRowRequest, cloudflareSidebarModel, type ConnectionState, type Handover } from "../lib/cloudflare-host-sidebar.js";
 
-const SETTINGS_ROUTE = "/settings/cloud-servers";
-
-/** Opens Settings > Cloud accounts over this page. Throws a sentence to show when it cannot. */
-export async function openCloudAccounts(ctx: AppletCtx): Promise<void> {
-  const answer = (await ctx.sdk.navigation?.setActiveRoute(SETTINGS_ROUTE)) as { opened?: boolean } | null | undefined | void;
-  if (!answer?.opened) throw new Error("Open Settings > Cloud accounts in RightPlace.");
-}
-
 /** A new connection has no selected account until its accounts are read into the Resource, which
- *  only the Overview's check does. A module may not read the Resource's settings itself. */
-export async function prepareConnection(ctx: AppletCtx, resourceId: string, assigned: { selectedAccountId?: string }): Promise<void> {
-  if (assigned.selectedAccountId) return;
+ *  only the Overview's check does; the same check finds what a changed one may open. A module may
+ *  not read the Resource's settings itself. */
+export async function prepareConnection(ctx: AppletCtx, resourceId: string, assigned: { selectedAccountId?: string }, changed = false): Promise<void> {
+  if (assigned.selectedAccountId && !changed) return;
   await callMethod(ctx, "@rightplace/cloudflare-core.checkConnection", { resourceId });
 }
 
@@ -46,8 +40,9 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
         const next = assigned ? `${assigned.id}:${assigned.revision}` : "";
         // Once per connection: the check itself updates the Resource and is heard here again.
         if (known === next) return;
+        const changed = !!known;
         known = next;
-        if (assigned && slug !== OVERVIEW_ID) await prepareConnection(ctx, resourceId, assigned);
+        if (assigned && slug !== OVERVIEW_ID) await prepareConnection(ctx, resourceId, assigned, changed);
         if (!live) return;
         setAssignedKey(next);
         setConnection(assigned ? "assigned" : "none");
@@ -99,17 +94,21 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
     },
   });
 
-  const connect = useCallback(() => {
+  const connect = useCallback((method: ConnectMethod) => {
     setError(null);
-    openCloudAccounts(ctx).catch((e) => setError(cfErrorMessage(e)));
+    connectAccount(ctx, method).catch((e) => setError(cfErrorMessage(e)));
   }, [ctx]);
+  // Kept here: the page starts again with a changed connection, and "Manage account" stays open over it.
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountWindow = useMemo(() => ({ open: accountOpen, setOpen: setAccountOpen }), [accountOpen]);
+  useEffect(() => { if (connection === "none") setAccountOpen(false); }, [connection]);
 
   if (connection === "loading" || !ready) return slug === OVERVIEW_ID ? <CfOverviewSkeleton /> : <CfPageSkeleton />;
   if (connection === "assigned") {
     return (
       <>
         {error && <p role="alert" className="comp-cloudflare-frame__error px-4 py-2 text-destructive">{error}</p>}
-        <StorageNavProvider value={nav}><PagesNavProvider value={pagesNav}><DashboardsProvider value={dashboards}><Fragment key={assignedKey}>{children}</Fragment></DashboardsProvider></PagesNavProvider></StorageNavProvider>
+        <AccountWindowProvider value={accountWindow}><StorageNavProvider value={nav}><PagesNavProvider value={pagesNav}><DashboardsProvider value={dashboards}><Fragment key={assignedKey}>{children}</Fragment></DashboardsProvider></PagesNavProvider></StorageNavProvider></AccountWindowProvider>
         {dialogs}
       </>
     );
@@ -119,10 +118,11 @@ export function CloudflareFrame({ ctx, slug, children }: { ctx: AppletCtx; slug:
       <Cloud className="comp-cloudflare-connect__icon h-8 w-8" />
       <h2 className="comp-cloudflare-connect__title font-medium">Connect your Cloudflare account</h2>
       <p className="comp-cloudflare-connect__hint max-w-md opacity-70">
-        Add a connection in Cloud accounts, then choose it for this Applet.
+        Sign in once in your browser. RightPlace keeps the sign-in on this computer.
       </p>
       {error && <p role="alert" className="comp-cloudflare-connect__error max-w-md text-destructive">{error}</p>}
-      <Button className="comp-cloudflare-connect__button" onClick={connect}>Connect Cloudflare</Button>
+      <Button className="comp-cloudflare-connect__button" onClick={() => connect("oauth")}>Connect Cloudflare</Button>
+      <Button variant="ghost" className="comp-cloudflare-connect__token" onClick={() => connect("api_token")}>Use an API token instead</Button>
     </div>
   );
 }

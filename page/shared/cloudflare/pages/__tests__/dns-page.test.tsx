@@ -204,7 +204,7 @@ it("never moves the details to another record by itself: not when rows change, n
 it("says so when the connection may not read DNS", async () => {
   answers.getCapabilities = () => ({ capabilities: { dns: "disabled" } });
   page = await openPage(DnsPage, "cloudflare-dns", answers);
-  expect(document.body.textContent).toContain("This token doesn't grant DNS access");
+  expect(document.body.textContent).toContain("No permission for DNS");
 });
 
 it("keeps development mode and purge, with the calls they made before", async () => {

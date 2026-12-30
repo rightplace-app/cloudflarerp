@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/cloudflare-core",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -27,7 +27,7 @@
   "color": "#f6821f",
   "category": "Infrastructure",
   "description": "Manage DNS, Workers, storage, tunnels, and Zero Trust using a Cloudflare connection assigned in Settings.",
-  "agent_instruction": "Manage connections in Settings > Cloud accounts. Assign a saved connection to this Applet there. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. To show the person how a website, Worker, bucket or database does, make a dashboard with saveDashboard (skill build-dashboard). What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
+  "agent_instruction": "The person connects an account and signs in again under Manage account on the Overview; all connections are in Settings > Cloud accounts. Use checkConnection, setAccount, scanCapabilities or apiRequest with the selected resource. To show the person how a website, Worker, bucket or database does, make a dashboard with saveDashboard (skill build-dashboard). What an agent deletes or changes at Cloudflare waits for the person: the call answers approval_required, and RightPlace runs it once after their yes. Do not call it again.",
   "resourceTypes": [
     "cloudflare"
   ],

@@ -15,6 +15,8 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
   const calls: Array<{ method: string; params: Record<string, unknown>; options?: unknown }> = [];
   const listeners = new Set<() => void>();
   const drops = new Set<(drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void>();
+  /** The connection this Applet has now, and who hears of a change. `connect` and `disconnect` answer from `answers`. */
+  const connection = { now: { id: "acc", revision: 1, selectedAccountId: "a1", authMode: "oauth" } as Record<string, unknown> | null, heard: new Set<() => void>(), asked: [] as unknown[] };
   const sidebar = { model: null as SidebarModel | null, onAction: new Set<(action: SidebarAction) => void>(), opened: [] as Array<{ resourceId: string; tabPath?: string; seed?: unknown }> };
   const methods = new Proxy({}, {
     get: (_, name: string) => async (params: Record<string, unknown>, options?: unknown) => {
@@ -35,7 +37,13 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
     sdk: {
       resource: { getConfig: async () => { if (answers.getConfig) return answers.getConfig({}); throw new Error("does not own resource_type 'cloudflare'"); } },
       drops: { on: (heard: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void) => { drops.add(heard); return () => drops.delete(heard); } },
-      cloudServers: { connection: async () => ({ id: "acc", revision: 1, selectedAccountId: "a1" }) },
+      cloudServers: {
+        connection: async () => connection.now,
+        ...(answers.connect && { connect: async (id: string, options: unknown) => { if (id !== resource) throw new Error("wrong resource"); connection.asked.push(options); return answers.connect({ connection }); } }),
+        ...(answers.disconnect && { disconnect: async (id: string) => { if (id !== resource) throw new Error("wrong resource"); return answers.disconnect({ connection }); } }),
+      },
+      resourceEvents: { on: (listener: () => void) => { connection.heard.add(listener); return () => connection.heard.delete(listener); } },
+      navigation: { setActiveRoute: async (route: string) => { connection.asked.push(route); return { opened: true }; } },
       workspaces: {
         takeSeed: async () => seed,
         setSidebar: async (model: SidebarModel | null) => { sidebar.model = model; return true; },
@@ -63,6 +71,7 @@ export async function openPage(Page: ComponentType<{ ctx: AppletCtx }>, slug: st
   const page = {
     /** What the left sidebar shows, and what the page asked RightPlace to open. */
     sidebar,
+    connection,
     /** Files from the desktop fall on the page. */
     drop: async (receiptId: string, names: string[], directoryNames: string[] = []) => {
       await act(async () => drops.forEach((heard) => heard({ receiptId, names, directoryNames })));

@@ -118,7 +118,8 @@ describe("the Overview", () => {
 
   it("asks for an account before anything else when none is chosen", async () => {
     await open({ ...backend().answers, getConfig: () => ({ accounts: [], accountsError: "no", capabilities: {} }) });
-    expect(page.container.textContent).toContain("Active account");
+    expect(page.container.textContent).toContain("No account chosen");
+    expect(document.querySelector('input[aria-label="Account ID"]')).toBeTruthy();
     expect(asked()).toEqual([]);
   });
 });
@@ -179,17 +180,15 @@ describe("more dashboards", () => {
 
   it("shows at once what an agent made, renames and deletes", async () => {
     const { all, answers } = backend();
-    const heard = new Set<() => void>();
     const menus = new Map<string, Array<{ id?: string; label?: string }>>();
     page = await openPage(({ ctx }) => {
       const sdk = ctx.sdk as unknown as Record<string, unknown>;
-      sdk.resourceEvents ??= { on: (hear: () => void) => { heard.add(hear); return () => heard.delete(hear); } };
       (sdk.workspaces as Record<string, unknown>).openSidebarMenu = async (token: string, items: Array<{ id?: string; label?: string }>) => { menus.set(token, items); };
       return createElement(Page, { ctx });
     }, "cloudflare-core", answers);
     await page.settle(80);
     all.push(copy());
-    heard.forEach((hear) => hear());
+    page.connection.heard.forEach((hear) => hear());
     await page.settle(40);
     await page.settle(80); // the menu is sent a moment after its last change
     expect(menuRows().items.map((row) => row.label)).toEqual(["Overview", "Our shop"]);

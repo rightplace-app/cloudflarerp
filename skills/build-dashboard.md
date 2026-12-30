@@ -42,4 +42,4 @@ stands below it in the left sidebar at once, for the person and on their other d
 `saveDashboard` with `dashboardId` changes only what you give. `add` puts metrics below what is there and runs at once. `metrics` or `reset` lays the dashboard out anew, and
 `deleteDashboard` deletes it: both wait for the person's yes, so add rather than replace on a dashboard you did not make. Never write `rows`.
 
-`{ "missing": true }` from `getUsage`: the connection may not read statistics. Say so; the person changes it in Settings > Cloud accounts.
+`{ "missing": true }` from `getUsage`: the connection may not read statistics. Say so; the person changes it under Manage account on the Overview.

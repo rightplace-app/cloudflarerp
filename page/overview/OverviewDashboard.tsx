@@ -2,11 +2,13 @@
 // the WordPress Applet uses too, and the person arranges and filters them. It is kept by the backend, where an
 // agent makes and changes dashboards too.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { AccountSelect } from "../account/AccountPanel.js";
+import type { Account } from "../account/useAccount.js";
 import { DashboardLayout, insertItem, readRows, setWidgetData, useLayoutHistory, widget, widgetsOf, type DropTarget, type LayoutChange, type LayoutRow } from "@rightplace/dashboard-layout";
 import { Button, DropdownMenuItem, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@rightplace/ui";
-import { Check, ListFilter, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Undo2 } from "lucide-react";
+import { Check, Cloud, ListFilter, Pencil, Plus, Redo2, RefreshCw, RotateCcw, Undo2 } from "lucide-react";
 import { CfLinesSkeleton, CfOverviewSkeleton } from "../shared/cloudflare/components/CfSkeleton.js";
 import { CfPageBar } from "../shared/cloudflare/components/CfPageBar.js";
 import { useCfMethods } from "../shared/cloudflare/components/useCfMethods.js";
@@ -63,15 +65,28 @@ function useRows(dashboard: Dashboard, save: DashboardsNav["save"], onError: (er
   return { rows, change };
 }
 
-export function OverviewDashboard({ ctx, status, onManage }: { ctx: AppletCtx; status: ReactNode; onManage: () => void }) {
+export function OverviewDashboard({ ctx, account, onManage }: { ctx: AppletCtx; account: Account; onManage: () => void }) {
   const nav = useDashboardsNav();
   const dashboard = nav.all?.find((one) => one.id === nav.current);
   if (nav.error) return <p role="alert" className={`${BEM}__unread p-4 text-destructive`}>{nav.error}</p>;
   if (!dashboard) return <CfOverviewSkeleton />;
-  return <OneDashboard key={dashboard.id} ctx={ctx} dashboard={dashboard} save={nav.save} status={status} onManage={onManage} />;
+  return <OneDashboard key={dashboard.id} ctx={ctx} dashboard={dashboard} save={nav.save} account={account} onManage={onManage} />;
 }
 
-function OneDashboard({ ctx, dashboard, save, status, onManage }: { ctx: AppletCtx; dashboard: Dashboard; save: DashboardsNav["save"]; status: ReactNode; onManage: () => void }) {
+/** Whose numbers these are, and the way to the connection (owner, 2026-12-30). */
+function AccountInBar({ account, onManage }: { account: Account; onManage: () => void }) {
+  return (
+    <>
+      <span className={`${BEM}__divider mx-1 h-4 w-px shrink-0 bg-border`} aria-hidden />
+      {account.accounts.length > 1
+        ? <AccountSelect account={account} className="h-7 w-auto min-w-0 max-w-64 shrink" />
+        : <span className={`${BEM}__account flex min-w-0 items-center gap-1.5`} title={account.name ?? undefined}><Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className="truncate">{account.name}</span></span>}
+      <Button variant="ghost" size="sm" className={`${BEM}__manage shrink-0`} onClick={onManage}>Manage account</Button>
+    </>
+  );
+}
+
+function OneDashboard({ ctx, dashboard, save, account, onManage }: { ctx: AppletCtx; dashboard: Dashboard; save: DashboardsNav["save"]; account: Account; onManage: () => void }) {
   const { call } = useCfMethods(ctx);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -131,9 +146,8 @@ function OneDashboard({ ctx, dashboard, save, status, onManage }: { ctx: AppletC
   return (
     <div className={`${BEM} flex h-full flex-col overflow-hidden`} data-rp-id={dashboard.id} data-rp-type="cloudflare.dashboard" data-rp-label={dashboard.name}>
       <CfPageBar bem={BEM}>
-        <span className={`${BEM}__name truncate font-medium`}>{dashboard.name}</span>
-        {status}
-        {readAt && <span className={`${BEM}__read ml-1 truncate opacity-70`}>Read at {new Date(readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+        <span className={`${BEM}__name shrink-0 truncate font-medium`}>{dashboard.name}</span>
+        <AccountInBar account={account} onManage={onManage} />
         <div className="flex-1" />
         {editing ? (
           <>
@@ -145,13 +159,13 @@ function OneDashboard({ ctx, dashboard, save, status, onManage }: { ctx: AppletC
           </>
         ) : (
           <>
-            <Button variant="ghost" size="sm" onClick={() => { setError(null); setFiltering("dashboard"); }}><ListFilter className="mr-1 h-3.5 w-3.5" /> Filter</Button>
+            <Button variant="ghost" size="sm" aria-label="Filter" title="Filter" onClick={() => { setError(null); setFiltering("dashboard"); }}><ListFilter className="h-3.5 w-3.5" /></Button>
             <Select value={String(days)} onValueChange={(value) => void saveNow({ days: Number(value) })} disabled={busy}>
               <SelectTrigger className={`${BEM}__period h-7 w-40 whitespace-nowrap`} aria-label="Period"><SelectValue /></SelectTrigger>
               <SelectContent>{[...new Set([...PERIODS, days])].sort((a, b) => a - b).map((count) => <SelectItem key={count} value={String(count)}>Last {count} days</SelectItem>)}</SelectContent>
             </Select>
-            <Button variant="ghost" size="sm" onClick={refresh} disabled={reading}><RefreshCw className={`mr-1 h-3.5 w-3.5 ${reading ? "animate-spin" : ""}`} /> Refresh</Button>
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
+            <Button variant="ghost" size="sm" aria-label="Refresh" title={readAt ? `Refresh. Read at ${new Date(readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Refresh"} onClick={refresh} disabled={reading}><RefreshCw className={`h-3.5 w-3.5 ${reading ? "animate-spin" : ""}`} /></Button>
+            <Button variant="ghost" size="sm" aria-label="Edit" title="Edit the dashboard" onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" /></Button>
           </>
         )}
       </CfPageBar>
@@ -165,7 +179,7 @@ function OneDashboard({ ctx, dashboard, save, status, onManage }: { ctx: AppletC
       {missing && (
         <div className={`${BEM}__permission flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted px-3 py-2`}>
           <span className="min-w-0 flex-1 basis-80">This connection may not read statistics. An API token needs Account Analytics (Read).</span>
-          <Button variant="outline" size="sm" onClick={onManage}>Open Cloud accounts</Button>
+          <Button variant="outline" size="sm" onClick={onManage}>Manage account</Button>
         </div>
       )}
 

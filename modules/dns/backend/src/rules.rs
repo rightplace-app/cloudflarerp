@@ -21,7 +21,7 @@ fn phase(kind: &str) -> Result<&'static str, MethodError> {
 fn told<V>(answer: Result<V, MethodError>) -> Result<V, MethodError> {
     answer.map_err(|error| {
         if ["authentication error", "unauthorized to access"].iter().any(|sign| error.message.to_ascii_lowercase().contains(sign)) {
-            return MethodError::coded("permission_missing", "This Cloudflare connection may not do that. Sign in to Cloudflare again in Settings > Cloud accounts, or use an API token with the permission.");
+            return MethodError::coded("permission_missing", "This Cloudflare connection may not do that. The person signs in to Cloudflare again under Manage account on the Overview, or uses an API token with the permission.");
         }
         error
     })

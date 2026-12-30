@@ -34,4 +34,4 @@ Useful parts of an expression: `http.host eq "…"`, `http.request.uri.path cont
   payment services and other programs that call the site.
 - Afterwards open the address yourself and say what you see. `deleteRule` or `"enabled": false` takes a rule back.
 
-Every change waits for the person's yes. To change a rule send all of it again with its `ruleId`. `permission_missing`: the person signs in to Cloudflare again in Settings > Cloud accounts.
+Every change waits for the person's yes. To change a rule send all of it again with its `ruleId`. `permission_missing`: the person signs in to Cloudflare again under Manage account on the Overview.
