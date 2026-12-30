@@ -54,7 +54,10 @@ export async function loadTableState(ctx: AppletCtx, storageKey: string, viewLab
   if (raw == null) return empty;
   try {
     const p = JSON.parse(raw) as Partial<TableState>;
-    const views = Array.isArray(p.views) && p.views.length ? p.views : empty.views;
+    // The table puts columns a view does not know yet at its end. Without a place of its own the button
+    // column is among them, so a column added later stands before it.
+    const views = (Array.isArray(p.views) && p.views.length ? p.views : empty.views)
+      .map((view) => ({ ...view, columnOrder: (view.columnOrder ?? []).filter((id) => id !== "actions") }));
     return {
       views,
       activeViewId: typeof p.activeViewId === "string" ? p.activeViewId : views[0].id,
