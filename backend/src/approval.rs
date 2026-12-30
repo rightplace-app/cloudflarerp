@@ -891,6 +891,12 @@ fn tunnel(verb: &str, call: &Call) -> Q {
     Ok(Ask { action: format!("tunnel {id}"), label: format!("Change all rules of tunnel {name}"), title: format!("Change the rules of tunnel {name}"), items, warning: Some("What the tunnel serves can go offline.".into()), seen: now.value().clone(), hour: None })
 }
 
+/// Whether a rule without a path takes every request for `host`, as `takes` in the tunnels module.
+fn rule_takes(rule: &Value, host: &str) -> bool {
+    let of = rule["hostname"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
+    plain(&rule["path"]) == "nothing" && (of.is_empty() || of == "*" || of == host || of.strip_prefix('*').is_some_and(|below| host.ends_with(below)))
+}
+
 /// An address of a tunnel: its rule and its DNS record. The tunnels module (`address.rs`) does the same reads.
 fn tunnel_address(call: &Call) -> Q {
     let id = call.id("tunnelId")?;
@@ -900,25 +906,41 @@ fn tunnel_address(call: &Call) -> Q {
     let name = tunnel.name("name", id);
     let read = call.read_in_account(&format!("cfd_tunnel/{id}/configurations"), "tunnel configuration")?;
     let rules = read.value()["config"]["ingress"].as_array().cloned().unwrap_or_default();
-    let own = rules.iter().find(|rule| rule["hostname"].as_str().is_some_and(|one| one.eq_ignore_ascii_case(&host)) && plain(&rule["path"]) == "nothing");
-    let same_rule = own.is_some_and(|rule| rule["service"] == service);
+    let own = rules.iter().position(|rule| rule["hostname"].as_str().is_some_and(|one| one.eq_ignore_ascii_case(&host)) && plain(&rule["path"]) == "nothing");
+    // The first rule that fits is used. One that stands behind another does nothing, and the call moves it ahead.
+    let first = rules.iter().position(|rule| rule_takes(rule, &host));
+    let same_rule = own.is_some() && own == first && own.is_some_and(|at| rules[at]["service"] == service);
     let mut items = vec![];
-    if let Some(rule) = own.filter(|_| !same_rule) {
-        items.extend(lines(&format!("Rule, now: {}", rule_text(rule))));
+    if let Some(at) = own.filter(|at| rules[*at]["service"] != service) {
+        items.extend(lines(&format!("Rule, now: {}", rule_text(&rules[at]))));
     }
     if !same_rule {
         items.extend(lines(&format!("Rule, new: {host} → {service}")));
+    }
+    // The last rule that only answers with an error loses nothing.
+    let ahead_of = first.filter(|at| own != Some(*at)).map(|at| &rules[at]).filter(|rule| !rule["service"].as_str().is_some_and(|service| service.starts_with("http_status:")));
+    if let Some(rule) = ahead_of {
+        items.extend(lines(&format!("It takes this name from the rule: {}", rule_text(rule))));
     }
     if read.unread() {
         items.push("The rules of this tunnel could not be read.".into());
     }
 
     let target = format!("{id}.cfargotunnel.com");
-    let there = call.fetch(Req::get("zones?per_page=50&page=1")).ok()
+    let zone = call.fetch(Req::get("zones?per_page=50&page=1")).ok()
         .and_then(|zones| zones.as_array().cloned().filter(|zones| zones.len() < 50))
-        .and_then(|zones| zones.into_iter().filter(|zone| zone["name"].as_str().is_some_and(|name| host == name || host.ends_with(&format!(".{name}")))).max_by_key(|zone| zone["name"].as_str().map_or(0, str::len)))
-        .and_then(|zone| call.fetch(Req::get(format!("zones/{}/dns_records?name.exact={host}&per_page=1000", plain(&zone["id"])))).ok())
-        .and_then(|found| found.as_array().cloned());
+        .and_then(|zones| zones.into_iter().filter(|zone| zone["name"].as_str().is_some_and(|name| host == name || host.ends_with(&format!(".{name}")))).max_by_key(|zone| zone["name"].as_str().map_or(0, str::len)));
+    let records = |filter: &str| zone.as_ref()
+        .and_then(|zone| call.fetch(Req::get(format!("zones/{}/dns_records?{filter}&per_page=1000", plain(&zone["id"])))).ok())
+        .and_then(|found| found.as_array().cloned().filter(|found| found.len() < 1000));
+    let there = records(&format!("name.exact={host}"));
+    let everything = host.starts_with('*');
+    // A name without any record of its own is answered by a wildcard record, which then no longer answers it.
+    let wild: Option<Vec<Value>> = match &there {
+        Some(found) if found.is_empty() && !everything => records("name.startswith=*.").map(|all| all.into_iter().filter(|record| covers(record, &host)).collect()),
+        Some(_) => Some(vec![]),
+        None => None,
+    };
     let address = |record: &&Value| matches!(record["type"].as_str(), Some("A" | "AAAA" | "CNAME"));
     let (own, others): (Vec<&Value>, Vec<&Value>) = there.iter().flatten().filter(address).partition(|record| record["type"] == "CNAME" && record["content"].as_str().is_some_and(|content| content.eq_ignore_ascii_case(&target)));
     if !others.is_empty() && call.params["replaceDns"] != true {
@@ -926,11 +948,12 @@ fn tunnel_address(call: &Call) -> Q {
         return refuse(format!("{host} already leads somewhere else: {}. Nothing was changed. If the person wants the tunnel in its place, call again with replaceDns: true.", found.join("; ")));
     }
     items.extend(others.iter().flat_map(|record| lines(&format!("DNS record, removed: {}", record_text(record)))));
+    items.extend(wild.iter().flatten().flat_map(|record| lines(&format!("This name is answered now by: {}", record_text(record)))));
     let same_record = own.iter().any(|record| record["proxied"] == true);
     if !same_record {
         items.extend(lines(&format!("DNS record, new: CNAME {host} → {target}, proxied")));
     }
-    if there.is_none() {
+    if wild.is_none() {
         items.push("What this name has now could not be read. A record that leads somewhere else is replaced only when replaceDns is given.".into());
         if call.params["replaceDns"] == true {
             items.push("replaceDns is given: such a record is then deleted.".into());
@@ -939,9 +962,20 @@ fn tunnel_address(call: &Call) -> Q {
         return Err(No::Run);
     }
     let open = "Everybody who knows this address can then reach the app, unless an Access application protects it.";
-    let warning = if others.is_empty() { open.to_owned() } else { format!("What answers at this name now is then no longer reached. {open}") };
-    let seen = json!([read.value()["config"], own, others]);
-    Ok(Ask { action: format!("tunnel address {id}"), label: format!("Open any address through tunnel {name}"), title: format!("Open {host} through tunnel {name}"), items, warning: Some(warning), seen, hour: None })
+    let loses = !others.is_empty() || ahead_of.is_some() || wild.as_ref().is_some_and(|wild| !wild.is_empty());
+    let warning = [
+        loses.then_some("What answers at this name now is then no longer reached."),
+        everything.then_some("Every name of this domain without a record of its own then gets this answer."),
+        Some(open),
+    ].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let seen = json!([read.value()["config"], own, others, wild]);
+    // A lasting yes to add addresses is not one to delete records.
+    let (action, label) = if call.params["replaceDns"] == true {
+        (format!("tunnel address replace {id}"), format!("Open any address through tunnel {name} and delete the DNS records it has"))
+    } else {
+        (format!("tunnel address {id}"), format!("Open any address through tunnel {name}"))
+    };
+    Ok(Ask { action, label, title: format!("Open {host} through tunnel {name}"), items, warning: Some(warning), seen, hour: None })
 }
 
 // ── Workers ──────────────────────────────────────────────────────────

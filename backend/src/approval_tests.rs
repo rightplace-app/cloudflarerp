@@ -590,12 +590,13 @@ fn an_address_of_a_tunnel_shows_its_rule_and_its_record() {
     const RECORDS: &str = "zones/z1/dns_records?name.exact=app.example.com&per_page=1000";
     let rule = json!({ "hostname": "app.example.com", "service": "http://localhost:3000" });
     let record = |kind: &str, content: &str, proxied: bool| json!([{ "id": "r1", "type": kind, "name": "app.example.com", "content": content, "proxied": proxied }]);
-    let asked = |rules: Value, records: Value, more: Value| {
-        cloudflare(&[("accounts/acc/cfd_tunnel/t1", json!({ "name": "office" })), ("accounts/acc/cfd_tunnel/t1/configurations", json!({ "config": { "ingress": rules } })), ("zones?per_page=50&page=1", json!([{ "id": "z1", "name": "example.com" }])), (RECORDS, records)]);
+    let asked_with = |rules: Value, records: Value, wild: Value, more: Value| {
+        cloudflare(&[(WILDCARDS, wild), ("zones/z1/dns_records?name.exact=*.example.com&per_page=1000", json!([])), ("accounts/acc/cfd_tunnel/t1", json!({ "name": "office" })), ("accounts/acc/cfd_tunnel/t1/configurations", json!({ "config": { "ingress": rules } })), ("zones?per_page=50&page=1", json!([{ "id": "z1", "name": "example.com" }])), (RECORDS, records)]);
         let mut params = json!({ "tunnelId": "t1", "hostname": "App.example.com", "service": "http://localhost:3000" });
         params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         ask("tunnels.saveTunnelAddress", params)
     };
+    let asked = |rules: Value, records: Value, more: Value| asked_with(rules, records, json!([]), more);
     let new = asked(json!([{ "service": "http_status:404" }]), json!([]), json!({}));
     assert_eq!(new["title"], "Open app.example.com through tunnel office in Cloudflare account Acme");
     assert_eq!(new["items"], json!(["Rule, new: app.example.com → http://localhost:3000", "DNS record, new: CNAME app.example.com → t1.cfargotunnel.com, proxied"]));
@@ -609,6 +610,21 @@ fn an_address_of_a_tunnel_shows_its_rule_and_its_record() {
     let replaced = asked(json!([rule]), other, json!({ "replaceDns": true }));
     assert_eq!(replaced["items"], json!(["DNS record, removed: A app.example.com → 192.0.2.1", "DNS record, new: CNAME app.example.com → t1.cfargotunnel.com, proxied"]));
     assert!(replaced["warning"].as_str().unwrap().contains("no longer reached"));
+    // A lasting yes for new addresses does not cover deleting records.
+    assert_ne!(new["action"], replaced["action"]);
+    // Behind a wildcard rule the same rule does nothing: moving it ahead is a change, and is asked about.
+    let web = json!({ "hostname": "*.example.com", "service": "http://web" });
+    let moved = asked(json!([web, rule]), record("CNAME", "t1.cfargotunnel.com", true), json!({}));
+    assert_eq!(moved["items"], json!(["Rule, new: app.example.com → http://localhost:3000", "It takes this name from the rule: *.example.com → http://web"]));
+    assert!(moved["warning"].as_str().unwrap().contains("no longer reached"));
+    // So is a name that a wildcard record answers now.
+    let wild = json!([{ "id": "w", "type": "A", "name": "*.example.com", "content": "192.0.2.7" }]);
+    let taken = asked_with(json!([]), json!([]), wild.clone(), json!({}));
+    assert!(taken["items"].to_string().contains("answered now by: A *.example.com → 192.0.2.7") && taken["warning"].as_str().unwrap().contains("no longer reached"), "{taken}");
+    let unsure = asked_with(json!([]), json!([]), json!("!"), json!({}));
+    assert!(unsure["items"].to_string().contains("could not be read"), "{unsure}");
+    let all = asked(json!([]), json!([]), json!({ "hostname": "*.example.com" }));
+    assert!(all["warning"].as_str().unwrap().starts_with("Every name of this domain"), "{all}");
     // Unread is said, not taken for empty.
     let unread = asked(json!([rule]), json!("!"), json!({}));
     assert!(unread["answer"] == "ask" && unread["items"].to_string().contains("could not be read"), "{unread}");
