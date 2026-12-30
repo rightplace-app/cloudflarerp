@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-dns",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "name": "Cloudflare DNS",
   "author": "RightPlace Team",
   "icon": "Globe",

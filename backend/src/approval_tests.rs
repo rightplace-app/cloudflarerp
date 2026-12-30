@@ -58,7 +58,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
         // They only read, or read Cloudflare into this Applet's own copy.
         "health", "getResourceContext", "initResource", "checkConnection", "listAccounts", "scanCapabilities", "getCapabilities", "getDeletionSetting", "getUsage", "listMetrics", "getDashboards", "syncZones", "listZones", "getZone", "getZoneSettings", "listRedirects", "listFirewallRules", "getMailForwarding", "syncDnsRecords", "listDnsRecords",
         "listAccessApps", "getAccessApp", "listAccessPolicies", "listServiceTokens", "listBuckets", "listBucketAddresses", "listBucketFacts", "listD1Databases", "listKvNamespaces", "listKvKeys", "getKvValue", "listHyperdriveConfigs",
-        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listWorkerVersions", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
+        "syncTunnels", "listTunnels", "getTunnel", "getTunnelConfig", "checkTunnelAddress", "syncWorkers", "listWorkers", "getWorker", "listWorkerSecrets", "listWorkerAddresses", "listWorkerFacts", "listWorkerVersions", "listPagesProjects", "getPagesProject", "listPagesDeployments", "listQueues",
         // They add something new that nothing uses yet.
         "createBucket", "createD1Database", "createKvNamespace", "createHyperdriveConfig", "createTunnel", "createQueue",
         // Sends a file another Applet lends for the length of its call: run later, the file is gone.
@@ -96,7 +96,7 @@ fn every_method_that_deletes_or_changes_asks_and_no_other() {
             }
         }
     }
-    assert_eq!((asking, free, checks), (42, 63, 1));
+    assert_eq!((asking, free, checks), (43, 64, 1));
 }
 
 #[test]
@@ -583,6 +583,35 @@ fn a_rule_that_comes_first_is_seen_to_come_first() {
     cloudflare(&[("accounts/acc/cfd_tunnel/t1", json!({ "name": "office" })), ("accounts/acc/cfd_tunnel/t1/configurations", json!({ "config": { "ingress": [api, web] } }))]);
     let answer = ask("tunnels.updateTunnelConfig", json!({ "tunnelId": "t1", "config": { "ingress": [{ "path": "/a", "service": "http://other" }, api, web] } }));
     assert_eq!(answer["items"][2], "1. everything else (path /a) → http://other");
+}
+
+#[test]
+fn an_address_of_a_tunnel_shows_its_rule_and_its_record() {
+    const RECORDS: &str = "zones/z1/dns_records?name.exact=app.example.com&per_page=1000";
+    let rule = json!({ "hostname": "app.example.com", "service": "http://localhost:3000" });
+    let record = |kind: &str, content: &str, proxied: bool| json!([{ "id": "r1", "type": kind, "name": "app.example.com", "content": content, "proxied": proxied }]);
+    let asked = |rules: Value, records: Value, more: Value| {
+        cloudflare(&[("accounts/acc/cfd_tunnel/t1", json!({ "name": "office" })), ("accounts/acc/cfd_tunnel/t1/configurations", json!({ "config": { "ingress": rules } })), ("zones?per_page=50&page=1", json!([{ "id": "z1", "name": "example.com" }])), (RECORDS, records)]);
+        let mut params = json!({ "tunnelId": "t1", "hostname": "App.example.com", "service": "http://localhost:3000" });
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ask("tunnels.saveTunnelAddress", params)
+    };
+    let new = asked(json!([{ "service": "http_status:404" }]), json!([]), json!({}));
+    assert_eq!(new["title"], "Open app.example.com through tunnel office in Cloudflare account Acme");
+    assert_eq!(new["items"], json!(["Rule, new: app.example.com → http://localhost:3000", "DNS record, new: CNAME app.example.com → t1.cfargotunnel.com, proxied"]));
+    assert!(new["warning"].as_str().unwrap().starts_with("Everybody"));
+    // What is there already is not asked about.
+    assert_eq!(asked(json!([rule]), record("CNAME", "t1.cfargotunnel.com", true), json!({}))["answer"], "run");
+    // Another record is never replaced without a word: the agent is told, and then the person sees it.
+    let other = record("A", "192.0.2.1", false);
+    let refused = asked(json!([rule]), other.clone(), json!({}));
+    assert!(refused["answer"] == "refuse" && refused["reason"].as_str().unwrap().contains("192.0.2.1"), "{refused}");
+    let replaced = asked(json!([rule]), other, json!({ "replaceDns": true }));
+    assert_eq!(replaced["items"], json!(["DNS record, removed: A app.example.com → 192.0.2.1", "DNS record, new: CNAME app.example.com → t1.cfargotunnel.com, proxied"]));
+    assert!(replaced["warning"].as_str().unwrap().contains("no longer reached"));
+    // Unread is said, not taken for empty.
+    let unread = asked(json!([rule]), json!("!"), json!({}));
+    assert!(unread["answer"] == "ask" && unread["items"].to_string().contains("could not be read"), "{unread}");
 }
 
 #[test]

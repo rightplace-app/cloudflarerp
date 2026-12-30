@@ -307,6 +307,11 @@ pub(crate) fn cf_api_all(ctx: &Ctx, resource_id: &str, req: &Req) -> Result<Vec<
 /// resource row (`ctx.invoke("cmd_get_resource", { id })` on the Node path, here
 /// through the `core.invoke` command bridge).
 pub(crate) fn acct_path(ctx: &Ctx, resource_id: &str, suffix: &str) -> Result<String, MethodError> {
+    Ok(format!("accounts/{}/{}", account_id(ctx, resource_id)?, suffix))
+}
+
+/// The account chosen for this connection.
+pub(crate) fn account_id(ctx: &Ctx, resource_id: &str) -> Result<String, MethodError> {
     let connection = ctx.op("cloudServers.connection", json!({ "resourceId": resource_id }))?;
     let id = connection.get("selectedAccountId").cloned().unwrap_or(Value::Null);
     if !truthy(&id) {
@@ -314,7 +319,7 @@ pub(crate) fn acct_path(ctx: &Ctx, resource_id: &str, suffix: &str) -> Result<St
             "No Cloudflare account selected — open the Cloudflare applet and pick an account (defaultAccountId missing from resource config).",
         ));
     }
-    Ok(format!("accounts/{}/{}", js_string(&id), suffix))
+    Ok(js_string(&id))
 }
 
 // ---------------------------------------------------------------------------

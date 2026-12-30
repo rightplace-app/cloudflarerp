@@ -6,13 +6,13 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/cloudflare-tunnels",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "name": "Cloudflare Tunnels",
   "author": "RightPlace Team",
   "icon": "Waypoints",
   "color": "#f6821f",
   "category": "Infrastructure",
-  "description": "Cloudflare Tunnel: list with live connector status, create/delete, ingress configuration.",
+  "description": "Cloudflare Tunnel: list with live connector status, create/delete, public addresses with their DNS record, ingress configuration.",
   "agent_instruction": "Sub-applet of @rightplace/cloudflare-core for Cloudflare Tunnel: list tunnels with live connector status, create/delete tunnels, read/update tunnel ingress configuration. Account-scoped via the parent Cloudflare resource.",
   "parentApplet": "@rightplace/cloudflare-core",
   "subPath": "tunnels",
@@ -295,6 +295,84 @@
         "safety:write",
         "kind:action"
       ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.saveTunnelAddress",
+      "category": "content",
+      "permission": "cloudflare:write",
+      "approval": "ask",
+      "defaultEnabled": true,
+      "description": "Make an app reachable at a public address through a tunnel: saves the tunnel's rule and the proxied DNS record in one call, and keeps every other rule. Answers saved: false with inTheWay when the name already leads elsewhere; replaceDns: true then replaces those records. An agent waits for the person's yes.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "tunnelId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hostname": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name alone, such as app.example.com. Its domain must be at this Cloudflare sign-in."
+          },
+          "service": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where the connector reaches the app, such as http://localhost:3000."
+          },
+          "replaceDns": {
+            "type": "boolean",
+            "description": "true: delete the A, AAAA or CNAME records this name has now. Only when the person wants that."
+          }
+        },
+        "required": [
+          "resourceId",
+          "tunnelId",
+          "hostname",
+          "service"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:write",
+        "kind:action"
+      ]
+    },
+    {
+      "name": "@rightplace/cloudflare-tunnels.checkTunnelAddress",
+      "category": "content",
+      "permission": "cloudflare:read",
+      "defaultEnabled": true,
+      "description": "Find out why a tunnel address does not open: follows domain, DNS record, tunnel, connector and rule and answers the first thing that is wrong: { ok, reason, says }. ok is null when Cloudflare cannot know. Changes nothing, and does not open the address itself.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name alone, such as app.example.com. Its domain must be at this Cloudflare sign-in."
+          }
+        },
+        "required": [
+          "resourceId",
+          "hostname"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "safety:read-only",
+        "kind:getter"
+      ]
     }
   ],
   "tools": [
@@ -304,7 +382,9 @@
     "@rightplace/cloudflare-tunnels.createTunnel",
     "@rightplace/cloudflare-tunnels.deleteTunnel",
     "@rightplace/cloudflare-tunnels.getTunnelConfig",
-    "@rightplace/cloudflare-tunnels.updateTunnelConfig"
+    "@rightplace/cloudflare-tunnels.updateTunnelConfig",
+    "@rightplace/cloudflare-tunnels.saveTunnelAddress",
+    "@rightplace/cloudflare-tunnels.checkTunnelAddress"
   ],
   "events": {
     "publishes": [],
@@ -332,10 +412,10 @@
           "method": "@rightplace/cloudflare-tunnels.createTunnel"
         },
         {
-          "method": "@rightplace/cloudflare-tunnels.getTunnelConfig"
+          "method": "@rightplace/cloudflare-tunnels.saveTunnelAddress"
         },
         {
-          "method": "@rightplace/cloudflare-tunnels.updateTunnelConfig"
+          "method": "@rightplace/cloudflare-tunnels.checkTunnelAddress"
         }
       ]
     }

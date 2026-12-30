@@ -12,10 +12,8 @@ Change nothing while you look. Follow the way a visitor takes, and stop at the f
    does not use Cloudflare's name servers yet; they are in `name_servers`.
 3. **The record.** `@rightplace/cloudflare-dns.listDnsRecords { "zoneId": "…" }`: is there an A, AAAA or CNAME with this name? If not, does a `*` record
    cover it? A CNAME to a host that is gone gives error 1016.
-4. **A tunnel.** Does the content end in `.cfargotunnel.com`? Its first part is the tunnel's id.
-   `@rightplace/cloudflare-tunnels.getTunnel { "tunnelId": "…" }`: `status` `down` or `inactive` means that the connector on the server is not running.
-   `@rightplace/cloudflare-tunnels.getTunnelConfig { "tunnelId": "…" }`: is there an ingress rule with this `hostname`? Without one the last rule answers, usually 404.
-   The opposite is as common: a rule without a DNS record.
+4. **A tunnel.** Does the content end in `.cfargotunnel.com`? Then `@rightplace/cloudflare-tunnels.checkTunnelAddress { "hostname": "…" }` reads the tunnel, its connector and its
+   rules and tells the first thing that is wrong. The opposite is as common: a rule in a tunnel without a DNS record.
 5. **Https.** For a proxied record read `ssl` in `@rightplace/cloudflare-dns.getZoneSettings { "zoneId": "…" }`.
 6. **Who may enter.** A login page of Cloudflare, or 403: `@rightplace/cloudflare-security.listAccessApps {}` and the policies of the app with this domain.
 

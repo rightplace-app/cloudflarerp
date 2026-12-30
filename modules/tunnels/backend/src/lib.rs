@@ -8,8 +8,10 @@
 //! account id of the resource config) and `eventEmit`, with the params the
 //! Node sidecar sent through `host-ctx.ts`.
 
+mod address;
 mod cf;
 
+use address::{check_tunnel_address, save_tunnel_address};
 use cf::{acct_path, cf_api, cf_api_all, log_activity, str_param, Req, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
@@ -25,6 +27,8 @@ rp_applet_guest::methods! {
     deleteTunnel => delete_tunnel,
     getTunnelConfig => get_tunnel_config,
     updateTunnelConfig => update_tunnel_config,
+    saveTunnelAddress => save_tunnel_address,
+    checkTunnelAddress => check_tunnel_address,
 }
 
 fn do_sync_tunnels(ctx: &Ctx, resource_id: &str) -> Result<usize, MethodError> {

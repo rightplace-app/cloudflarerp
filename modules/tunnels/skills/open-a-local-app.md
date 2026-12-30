@@ -12,20 +12,23 @@ Three things have to fit: a **connector** (`cloudflared`) that runs beside the a
 2. **The tunnel.** `@rightplace/cloudflare-tunnels.listTunnels {}`; take one whose connector runs where the app is, else `createTunnel { "name": "…" }`.
 3. **The connector.** `status: "healthy"` means it runs. For a new tunnel the person starts it: Cloudflare's dashboard, Zero Trust > Networks > Tunnels > the tunnel, shows the command with its
    secret token. Do not ask for that token and do not run the command for them.
-4. **The rule.** Read `getTunnelConfig { "tunnelId": "…" }` and keep every rule that is there. Put yours before the last one, which has no `hostname`:
-   `updateTunnelConfig { "tunnelId": "…", "config": { "ingress": [ …the others…, { "hostname": "app.example.com", "service": "http://localhost:3000" }, { "service": "http_status:404" } ] } }`.
-   The call replaces the whole configuration: what you leave out is gone.
-5. **The DNS record.** A CNAME from the name to `<tunnel id>.cfargotunnel.com`, `"proxied": true`, with `@rightplace/cloudflare-dns.changeDnsRecords`. Look first whether something answers at that name now.
-6. The person approves both changes in RightPlace. Then open the address and report what you see.
+4. **The address.** `saveTunnelAddress { "tunnelId": "…", "hostname": "app.example.com", "service": "http://localhost:3000" }` saves the tunnel's rule and the DNS record together and keeps
+   the other rules. The person approves it in RightPlace. When the name already leads somewhere else, nothing is changed and you are told what is there: ask the person, and only on
+   their yes call again with `"replaceDns": true`.
+5. Say what `says` tells, then open the address and report what you see. A new address can take a minute.
+
+For a rule with a path, or to take a rule out, read `getTunnelConfig` and send all rules back with `updateTunnelConfig`: what you leave out is gone. The DNS record stays when a rule is
+taken out; delete it with `@rightplace/cloudflare-dns.deleteDnsRecord`.
 
 ## It does not open
 
+`checkTunnelAddress { "hostname": "app.example.com" }` follows domain, DNS record, tunnel, connector and rule and tells the first thing that is wrong, in `says`. It changes nothing and does not
+open the address, so with `ok: true` look at what the browser shows:
+
 | You see | Look at |
 |---|---|
-| Error 1033, or tunnel `inactive` / `down` | The connector does not run. The person starts it |
-| 502 | The connector runs, the app does not answer at the rule's `service` address or port |
-| 404 at once | No rule for that `hostname`, or it stands after the last rule |
-| Name not found | The CNAME is missing, or points to another tunnel's id |
+| 502 | The connector runs, the app does not answer at `service`. Is it started, on that port, on the connector's computer? |
+| A certificate error | The name is more than one level below the domain: the free certificate does not cover it |
 | A login page | An Access application covers the name |
 
 For an ordinary website use `why-a-site-does-not-open`.

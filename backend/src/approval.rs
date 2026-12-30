@@ -891,6 +891,59 @@ fn tunnel(verb: &str, call: &Call) -> Q {
     Ok(Ask { action: format!("tunnel {id}"), label: format!("Change all rules of tunnel {name}"), title: format!("Change the rules of tunnel {name}"), items, warning: Some("What the tunnel serves can go offline.".into()), seen: now.value().clone(), hour: None })
 }
 
+/// An address of a tunnel: its rule and its DNS record. The tunnels module (`address.rs`) does the same reads.
+fn tunnel_address(call: &Call) -> Q {
+    let id = call.id("tunnelId")?;
+    let host = call.text("hostname")?.trim().trim_end_matches('.').to_ascii_lowercase();
+    let service = call.text("service")?.trim();
+    let tunnel = call.read_in_account(&format!("cfd_tunnel/{id}"), "tunnel")?;
+    let name = tunnel.name("name", id);
+    let read = call.read_in_account(&format!("cfd_tunnel/{id}/configurations"), "tunnel configuration")?;
+    let rules = read.value()["config"]["ingress"].as_array().cloned().unwrap_or_default();
+    let own = rules.iter().find(|rule| rule["hostname"].as_str().is_some_and(|one| one.eq_ignore_ascii_case(&host)) && plain(&rule["path"]) == "nothing");
+    let same_rule = own.is_some_and(|rule| rule["service"] == service);
+    let mut items = vec![];
+    if let Some(rule) = own.filter(|_| !same_rule) {
+        items.extend(lines(&format!("Rule, now: {}", rule_text(rule))));
+    }
+    if !same_rule {
+        items.extend(lines(&format!("Rule, new: {host} → {service}")));
+    }
+    if read.unread() {
+        items.push("The rules of this tunnel could not be read.".into());
+    }
+
+    let target = format!("{id}.cfargotunnel.com");
+    let there = call.fetch(Req::get("zones?per_page=50&page=1")).ok()
+        .and_then(|zones| zones.as_array().cloned().filter(|zones| zones.len() < 50))
+        .and_then(|zones| zones.into_iter().filter(|zone| zone["name"].as_str().is_some_and(|name| host == name || host.ends_with(&format!(".{name}")))).max_by_key(|zone| zone["name"].as_str().map_or(0, str::len)))
+        .and_then(|zone| call.fetch(Req::get(format!("zones/{}/dns_records?name.exact={host}&per_page=1000", plain(&zone["id"])))).ok())
+        .and_then(|found| found.as_array().cloned());
+    let address = |record: &&Value| matches!(record["type"].as_str(), Some("A" | "AAAA" | "CNAME"));
+    let (own, others): (Vec<&Value>, Vec<&Value>) = there.iter().flatten().filter(address).partition(|record| record["type"] == "CNAME" && record["content"].as_str().is_some_and(|content| content.eq_ignore_ascii_case(&target)));
+    if !others.is_empty() && call.params["replaceDns"] != true {
+        let found: Vec<String> = others.iter().map(|record| record_text(record)).collect();
+        return refuse(format!("{host} already leads somewhere else: {}. Nothing was changed. If the person wants the tunnel in its place, call again with replaceDns: true.", found.join("; ")));
+    }
+    items.extend(others.iter().flat_map(|record| lines(&format!("DNS record, removed: {}", record_text(record)))));
+    let same_record = own.iter().any(|record| record["proxied"] == true);
+    if !same_record {
+        items.extend(lines(&format!("DNS record, new: CNAME {host} → {target}, proxied")));
+    }
+    if there.is_none() {
+        items.push("What this name has now could not be read. A record that leads somewhere else is replaced only when replaceDns is given.".into());
+        if call.params["replaceDns"] == true {
+            items.push("replaceDns is given: such a record is then deleted.".into());
+        }
+    } else if same_rule && same_record && others.is_empty() {
+        return Err(No::Run);
+    }
+    let open = "Everybody who knows this address can then reach the app, unless an Access application protects it.";
+    let warning = if others.is_empty() { open.to_owned() } else { format!("What answers at this name now is then no longer reached. {open}") };
+    let seen = json!([read.value()["config"], own, others]);
+    Ok(Ask { action: format!("tunnel address {id}"), label: format!("Open any address through tunnel {name}"), title: format!("Open {host} through tunnel {name}"), items, warning: Some(warning), seen, hour: None })
+}
+
 // ── Workers ──────────────────────────────────────────────────────────
 
 /// "15, uploaded 2026-12-22, Email through Mailjet"
@@ -1042,6 +1095,7 @@ fn question(call: &Call, method: &str) -> Q {
         ("security", "createAccessApp" | "updateAccessApp" | "deleteAccessApp" | "createAccessPolicy" | "updateAccessPolicy" | "deleteAccessPolicy") => security(verb, call),
         ("storage", "deleteBucket" | "deleteObjects" | "deleteD1Database" | "queryD1" | "deleteKvNamespace" | "putKvValue" | "deleteKvKey" | "updateHyperdriveConfig" | "deleteHyperdriveConfig") => storage(verb, call),
         ("tunnels", "updateTunnelConfig" | "deleteTunnel") => tunnel(verb, call),
+        ("tunnels", "saveTunnelAddress") => tunnel_address(call),
         ("workers", "putWorkerSecret" | "deleteWorkerSecret" | "deleteQueue") => worker(verb, call),
         // A marked method that is not here is a mistake of ours: it must not run unseen.
         _ => refuse("RightPlace does not know what this would do, so it does not run."),

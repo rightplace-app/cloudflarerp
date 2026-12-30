@@ -121,6 +121,42 @@ describe("Tunnels", () => {
     expect(inputs()[1].value).toBe("http://localhost:5000");
   });
 
+  it("adds an address with its record, and replaces another record only after a yes", async () => {
+    let there = true;
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", {
+      ...answers(),
+      saveTunnelAddress: ({ replaceDns }) => (there && !replaceDns ? { saved: false, inTheWay: ["A new.example.com → 192.0.2.1"], says: "" } : { saved: true, says: "new.example.com leads through tunnel office." }),
+    });
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    await page.press("Add address", page.drawer()!);
+    await page.type(page.drawer()!.querySelector('[aria-label="Public address"]'), " new.example.com ");
+    await page.type(page.drawer()!.querySelector('[aria-label="App address"]'), "http://localhost:9");
+    // The rules wait meanwhile, and the drawer is not left without asking.
+    expect(page.drawer()!.querySelector<HTMLInputElement>('[aria-label="Service"]')!.disabled).toBe(true);
+    await page.press("Save address", page.drawer()!);
+    expect(page.last("saveTunnelAddress")).toEqual({ tunnelId: "t1", hostname: "new.example.com", service: "http://localhost:9" });
+    expect(modal().textContent).toContain("192.0.2.1");
+    await page.press("Replace", modal());
+    expect(page.last("saveTunnelAddress")).toMatchObject({ replaceDns: true });
+    expect(page.drawer()!.textContent).toContain("leads through tunnel office");
+    expect(page.names().filter((name) => name === "getTunnelConfig").length).toBeGreaterThan(1);
+    await page.press("Done", page.drawer()!);
+    expect(inputs()[0].disabled).toBe(false);
+  });
+
+  it("tells why an address does not open", async () => {
+    page = await openPage(TunnelsPage, "cloudflare-tunnels", { ...answers(), checkTunnelAddress: () => ({ ok: false, says: "app.example.com has no DNS record." }) });
+    await page.press("Open", page.row("t1"));
+    await page.settle(200);
+    await page.press("Check app.example.com", page.drawer()!);
+    expect(page.last("checkTunnelAddress")).toEqual({ hostname: "app.example.com" });
+    expect(page.drawer()!.textContent).toContain("has no DNS record");
+    // Not for a name that is not saved yet.
+    await page.type(inputs()[0], "typed.example.com");
+    expect(page.has("Check typed.example.com")).toBe(false);
+  });
+
   it("offers no Save for a config that could not be read", async () => {
     page = await openPage(TunnelsPage, "cloudflare-tunnels", answers());
     await page.press("Open", page.row("t2"));
