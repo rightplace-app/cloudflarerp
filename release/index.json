@@ -57,7 +57,7 @@
       "size": 1612975
     },
     "0.13.0": {
-      "commit": "a135c994f4c38f99ae057b1b52b3fd4f7675667b",
+      "commit": "0f5a26a0bb567bff39468f4d5d364a62028cd6a1",
       "crateSet": "1.93.0-2",
       "file": "0.13.0/rightplace.cloudflare-core-0.13.0.rpbundle.zip",
       "kit": {
